@@ -5,17 +5,18 @@ Branch: `mattia-sicurezza`, dal commit `5b653f7`. Report in `docs/mattia/`.
 ## Come usare questo file
 
 1. All'inizio di **ogni** sessione con l'agente, incolla la sezione **A (Contesto comune)**.
-2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 0 a 5.
+2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 1 a 5.
+   Lo step 0 è già stato completato da Filippo.
 3. Passa al prompt successivo solo quando il **cancello** dello step è superato e hai fatto il commit.
 
 | Step | Cosa produce | Dipende da | La pipeline cambia? |
 |---|---|---|---|
-| 0 | Misure di riferimento sulla tua macchina | nessuno | no |
+| 0 | Misure di riferimento (**già fatto** da Filippo) | nessuno | no |
 | 1 | `secure_keys.py`: chiavi, permutazioni, tag | 0 | no |
 | 2 | sBWT e bMTF che accettano permutazioni pronte | 1 | no |
 | 3 | Formato v3, chiavi per blocco, Encrypt-then-MAC, limiti | 2 | **sì** |
 | 4 | Suite di hardening e prova per mutazioni | 3 | solo se emergono difetti |
-| 5 | Benchmark, overhead, report finale | 4 | no |
+| 5 | Benchmark (sulla macchina di Filippo), overhead, report finale | 4 | no |
 
 ---
 
@@ -24,7 +25,8 @@ Branch: `mattia-sicurezza`, dal commit `5b653f7`. Report in `docs/mattia/`.
 ````markdown
 Lavori su una pipeline di compressione sicura in Python:
 sBWT -> bMTF -> Zero-RLE -> Huffman canonico -> contenitore binario.
-Stiamo realizzando la Fase 5 (hardening), divisa negli step 0-5. Esegui SOLO lo step
+Stiamo realizzando la Fase 5 (hardening), divisa negli step 0-5. Lo step 0 è già completato: il riferimento è
+docs/filippo/fase5-step0-riferimento.md. Esegui SOLO lo step
 che ti do dopo questo contesto, e non anticipare quelli successivi.
 
 ## Prima di scrivere codice
@@ -70,6 +72,8 @@ chiave di blocco --SHAKE-256 + Fisher-Yates--> permutazione di 256 byte
 - Niente random, MD5 o IV fisso nel nuovo percorso (random va bene solo nei test).
 - Confronto dei tag solo con hmac.compare_digest.
 - Password, chiavi e permutazioni non vanno mai in log, eccezioni, repr o file.
+- Non eseguire benchmarks/run_baseline.py: i benchmark ufficiali girano solo sulla macchina
+  di Filippo, la stessa delle fasi precedenti. Le misure locali sono solo indicative.
 - Nessun modulo C nostro, nessuna nuova dipendenza.
 - Non indebolire, cancellare o saltare un test per farlo passare. Se il comportamento
   cambia per progetto, aggiorna il test e motivalo nel report.
@@ -120,35 +124,11 @@ anche i fallimenti e ciò che non hai verificato. Non scrivere "sicuro", "dimost
 
 # B. Prompt dei singoli step
 
-## Step 0: misure di riferimento
+## Step 0: misure di riferimento (già completato)
 
-````markdown
-# STEP 0: fotografa lo stato prima della Fase 5
-
-## Obiettivo
-Avere un "prima" misurato su QUESTA macchina. I risultati salvati della fase 4 vengono da
-un altro PC: i loro tempi non sono confrontabili con i nostri. Non modificare codice.
-
-## Cosa fare
-1. Controlla che git status sia pulito e annota il commit.
-2. Controlla i corpus in src/TestFiles/Input/benchmark/ (non versionati) contro
-   benchmarks/dataset_manifest.csv (dimensione e SHA-256). Se mancano, fermati e chiedili.
-3. Esegui la suite completa e annota il numero di test.
-4. Esegui:
-   .venv/bin/python benchmarks/run_baseline.py --corpora canterbury,calgary \
-     --reps 3 --warmup 1 --label fase_5_0_prima --out benchmarks/results/fase_5_0_prima
-5. Misura la mediana di 7 esecuzioni di scrypt (r=8, dklen=32, maxmem=256 MiB) per
-   (N, p) = (2**14, 1), (2**15, 1), (2**15, 3), (2**17, 1).
-
-## Report
-docs/mattia/fase5-step0-riferimento.md: ambiente, test, totali per stadio (somma delle
-mediane), tabella scrypt. Se (2**15, 3) supera 3 secondi, segnalalo prima di proseguire.
-
-## Cancello
-- [ ] Suite superata
-- [ ] 25 file sbwt-huffman su 25 con stato ok
-- [ ] Nessun file sorgente modificato
-````
+Non c'è nulla da eseguire. Il riferimento è `benchmarks/results/fase_4_3_mtf_inversa`,
+misurato sulla macchina delle fasi precedenti; il codice da allora non è cambiato. Totali,
+stadi e verifiche sono in `docs/filippo/fase5-step0-riferimento.md`.
 
 ## Step 1: modulo delle chiavi
 
@@ -156,7 +136,7 @@ mediane), tabella scrypt. Se (2**15, 3) supera 3 secondi, segnalalo prima di pro
 # STEP 1: src/secure_keys.py
 
 ## Prerequisito
-Step 0 completato.
+Leggi docs/filippo/fase5-step0-riferimento.md (step 0, già completato).
 
 ## Obiettivo
 Tutte le primitive in un modulo isolato, non ancora usato dalla pipeline.
@@ -496,11 +476,13 @@ Misurare il costo della sicurezza e chiudere la documentazione. Niente modifiche
 codice della pipeline.
 
 ## Misure
-1. Stessa macchina e stessi parametri dello step 0:
+I benchmark li esegue FILIPPO sulla sua macchina. Se sei su un'altra, non lanciarli: prepara
+i comandi, fermati e chiedi le cartelle dei risultati. Poi riprendi dal punto 3.
+1. Stessa macchina e stessi parametri del riferimento (step 0):
    .venv/bin/python benchmarks/run_baseline.py --corpora canterbury,calgary \
      --reps 3 --warmup 1 --label fase_5_hardening --out benchmarks/results/fase_5_hardening
 2. Round-trip sui corpus large e silesia (--reps 1 --warmup 0), in un'altra cartella.
-3. Confronta con fase_5_0_prima: somma delle mediane per stadio, wall, memoria, rapporto,
+3. Confronta con fase_4_3_mtf_inversa e con docs/filippo/fase5-step0-riferimento.md: somma delle mediane per stadio, wall, memoria, rapporto,
    bzip2. Tabelle separate per 25 file e 17 file di testo (quelli ok nella fase 1).
 4. Presenta i tempi in TRE righe: totale, totale senza KDF, KDF da sola. scrypt è lento di
    proposito: non va confuso con una regressione.
@@ -556,7 +538,7 @@ codice della pipeline.
 
 # C. Controllo finale prima del merge
 
-- [ ] Sei report in `docs/mattia/` (step 0-5), più `REPORT_FASE5.md`
+- [ ] Report dello step 0 in `docs/filippo/`, degli step 1-5 in `docs/mattia/`, più `REPORT_FASE5.md`
 - [ ] Un commit per step, ognuno con la suite superata
 - [ ] `git diff 5b653f7 --stat` non contiene i file vietati della sezione A
 - [ ] Un file compresso sulla macchina di Mattia si decomprime su quella di Filippo, e viceversa
