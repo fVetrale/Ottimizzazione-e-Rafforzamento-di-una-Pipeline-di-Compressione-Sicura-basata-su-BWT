@@ -170,6 +170,11 @@ class TestBmtfBlocks(unittest.TestCase):
                     bmtf.encode_blocks(b"abc", bad_block_size, valid_perm)
                 with self.assertRaises(ValueError):
                     bmtf.decode_blocks([0, 1], bad_block_size, valid_perm)
+                # Con input vuoto il ciclo non parte: deve bastare la validazione.
+                with self.assertRaises(ValueError):
+                    bmtf.encode_blocks(b"", bad_block_size, valid_perm)
+                with self.assertRaises(ValueError):
+                    bmtf.decode_blocks([], bad_block_size, valid_perm)
 
         for bad_bs_type in (True, False, "10", 1.5, None):
             with self.subTest(bad_bs_type=repr(bad_bs_type)):

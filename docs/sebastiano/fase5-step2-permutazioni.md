@@ -11,7 +11,7 @@ Sono stati aggiunti i percorsi che accettano permutazioni esplicite su `0..255` 
 
 Fino allo step 1, le trasformate usate dalla pipeline derivavano autonomamente l'ordinamento segreto a partire dalla stringa `key`, impedendo di iniettare le permutazioni crittografiche indipendenti per blocco e dominio generate da `src/secure_keys.py`:
 
-- In `src/sbwt/sbwt.py`, `bwt_bytes` e `ibwt_bytes` delegavano a `suffix.buildSuffixArrayDivsufsort` e `customSort.getSecretSort`, che usano `random.seed(key)` (Mersenne Twister) sull'alfabeto del blocco, senza un'interfaccia che riceva una permutazione esplicita di `0..255`.
+- In `src/sbwt/sbwt.py`, `bwt_bytes` (tramite `suffix.buildSuffixArrayDivsufsort`) e `ibwt_bytes` (direttamente) ricavano l'ordine segreto da `customSort.getSecretSort`, che usa `random.seed(key)` (Mersenne Twister) sull'alfabeto del blocco, senza un'interfaccia che riceva una permutazione esplicita di `0..255`.
 - In `src/bmtf/bmtf.py`, `secure_encode` e `secure_decode` concatenano i blocchi tramite `hashlib.md5` a partire da un `initialization_vector` fisso e usano `customSort.getListSecretSort` invece di ricevere una permutazione indipendente per ogni blocco `j`.
 
 ## Cosa è cambiato
@@ -28,7 +28,7 @@ Fino allo step 1, le trasformate usate dalla pipeline derivavano autonomamente l
 - **`tests/test_sbwt_bytes.py`**:
   - Aggiunta la classe `TestBwtWithOrder` (7 test): round-trip con ordini casuali fino a 4 KiB, confronto con oracolo quadratico ingenuo fino a 400 byte, confronto con oracolo DC3 tramite `mock.patch.object(customSort, "getSecretSort", ...)`, trasformate distinte per ordini diversi, inversione su 200 blocchi arbitrari confrontata con l'inversa LF di riferimento, rifiuto di `order`/`data`/`primary_index` non validi e verifica che l'import di `sbwt.sbwt` non carichi `numpy` né `pydivsufsort`.
 - **`tests/test_bmtf_blocks.py`**:
-  - Nuovo file di test (`TestBmtfBlocks`, 7 test): round-trip su lunghezze `0, 1, block_size-1, block_size, block_size+1, 500, 4096` con confronto contro un oracolo MTF ingenuo, verifica che `permutation` non venga chiamata su input vuoto e venga chiamata esattamente con `0..k-1`, indipendenza dei ranghi del blocco 1 al variare dei dati del blocco 0 o di `permutation(1)`, equivalenza e rifiuto dei ranghi fuori da `[0, 255]` sia sotto sia sopra `NUMBA_THRESHOLD` (ripristinando lo stato di `fast_mtf`), e validazione dei tipi/valori degli argomenti e delle permutazioni anche oltre il primo blocco.
+  - Nuovo file di test (`TestBmtfBlocks`, 7 test): round-trip su lunghezze `0, 1, block_size-1, block_size, block_size+1, 500, 4096` con confronto contro un oracolo MTF ingenuo, verifica che `permutation` non venga chiamata su input vuoto e venga chiamata esattamente con `0..k-1`, ranghi degli altri blocchi invariati quando cambiano i dati del blocco 0, e ranghi del solo blocco 1 modificati quando cambia `permutation(1)`, equivalenza e rifiuto dei ranghi fuori da `[0, 255]` sia sotto sia sopra `NUMBA_THRESHOLD` (ripristinando lo stato di `fast_mtf`), e validazione dei tipi/valori degli argomenti e delle permutazioni anche oltre il primo blocco.
 
 ## Cosa non è cambiato e perché
 
@@ -66,3 +66,20 @@ Non applicabile: su esplicita indicazione dell'utente ("Non eseguire benchmark, 
 
 - **Misure locali su `book1` non eseguite**: restano assenti per richiesta esplicita dell'utente di non eseguire benchmark; le misure ufficiali della Fase 5 si svolgeranno nello step 5 sulla macchina di riferimento.
 - **Pipeline ancora su v2**: `src/pipeline.py` continua a chiamare `bwt_bytes`, `ibwt_bytes`, `secure_encode` e `secure_decode` fino all'integrazione dello step 3.
+
+## Revisione successiva (30/11/2026)
+
+Revisione di Filippo sul commit `9283eec`, con Linux e Python 3.13.13. Il codice di `src/`
+non è stato modificato.
+
+- **Compatibilità:** 1.500 casi casuali, 10 casi limite e un file compresso intero danno lo
+  stesso hash prima e dopo lo step.
+- **File reali:** round-trip corretto su 26 file (Canterbury, Calgary, E.coli) con le
+  permutazioni di `secure_keys.py`.
+- **Mutazioni:** rilevate 28 su 29. La superstite (`block_size < 0` al posto di `<= 0`)
+  passava solo con input vuoto: aggiunti i casi a
+  `test_rejects_invalid_arguments_and_permutations`, ora è rilevata.
+- **Esito:** 148 test superati (i casi nuovi sono in un test esistente).
+- **Comportamento ereditato:** `decode_blocks([1.5], ...)` tronca a 1 invece di dare errore.
+  La pipeline non produce ranghi non interi.
+- Corrette due frasi di questo report (ruolo di `ibwt_bytes`, test di indipendenza).

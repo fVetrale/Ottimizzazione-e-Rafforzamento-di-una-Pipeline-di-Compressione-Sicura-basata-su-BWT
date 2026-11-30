@@ -1,20 +1,20 @@
 # Fase 5 (hardening): prompt per l'implementazione
 
-Branch: `mattia-sicurezza`, dal commit `5b653f7`. Step 1 completato da Mattia e revisionato; lo step 2 è di Sebastiano.
-Ogni report va nella cartella di chi esegue lo step (step 2: `docs/sebastiano/`).
+Branch: `mattia-sicurezza`, dal commit `5b653f7`. Step 1 (Mattia) e step 2 (Sebastiano) completati e revisionati; lo step 3 è di Filippo.
+Ogni report va nella cartella di chi esegue lo step (step 3: `docs/filippo/`).
 
 ## Come usare questo file
 
 1. All'inizio di **ogni** sessione con l'agente, incolla la sezione **A (Contesto comune)**.
-2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 2 a 5.
-   Gli step 0 (Filippo) e 1 (Mattia) sono già completati.
+2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 3 a 5.
+   Gli step 0 (Filippo), 1 (Mattia) e 2 (Sebastiano) sono già completati.
 3. Passa al prompt successivo solo quando il **cancello** dello step è superato e hai fatto il commit.
 
 | Step | Cosa produce | Dipende da | La pipeline cambia? |
 |---|---|---|---|
 | 0 | Misure di riferimento (**già fatto** da Filippo) | nessuno | no |
 | 1 | `secure_keys.py`: chiavi, permutazioni, tag (**già fatto** da Mattia) | 0 | no |
-| 2 | sBWT e bMTF che accettano permutazioni pronte | 1 | no |
+| 2 | sBWT e bMTF che accettano permutazioni pronte (**già fatto** da Sebastiano) | 1 | no |
 | 3 | Formato v3, chiavi per blocco, Encrypt-then-MAC, limiti | 2 | **sì** |
 | 4 | Suite di hardening e prova per mutazioni | 3 | solo se emergono difetti |
 | 5 | Benchmark (sulla macchina di Filippo), overhead, report finale | 4 | no |
@@ -34,7 +34,7 @@ che ti do dopo questo contesto, e non anticipare quelli successivi.
 1. Leggi la Fase 5 in PIANO_IMPLEMENTATIVO.md e tutti i file citati nello step.
 2. Verifica che gli step precedenti ci siano davvero (codice, test e report).
 3. Esegui la suite: .venv/bin/python -m unittest discover -s tests
-   Al commit 5b653f7 i test erano 97; dopo lo step 1 sono 134, tutti superati.
+   Al commit 5b653f7 i test erano 97; dopo lo step 2 sono 148, tutti superati.
 4. Se il codice contraddice queste istruzioni, fermati e segnalalo: non improvvisare.
 Se sei su Windows, esegui i comandi dentro WSL. pytest non è installato: usa unittest.
 
@@ -231,7 +231,7 @@ uscirebbero il doppio delle volte).
 - [ ] git diff mostra solo file nuovi
 ````
 
-## Step 2: trasformate con permutazioni esplicite
+## Step 2: trasformate con permutazioni esplicite (già completato)
 
 ````markdown
 # STEP 2: sBWT e bMTF ricevono la permutazione
@@ -305,7 +305,7 @@ riproducibilità), con le misure locali e indicative di andata e inversa rispett
 # STEP 3: integrazione nella pipeline
 
 ## Prerequisito
-Step 2 completato.
+Step 2 completato: leggi docs/sebastiano/fase5-step2-permutazioni.md, compresa la revisione finale.
 
 ## Obiettivo
 Collegare chiavi, permutazioni e tag. Codice e test esistenti si aggiornano INSIEME:
@@ -376,7 +376,7 @@ Aggiorna le docstring che rimandano "alla fase 5".
   precedente conservato, limite di output.
 
 ## Report
-docs/mattia/fase5-step3-autenticazione.md. Includi il diagramma dell'ordine di
+docs/filippo/fase5-step3-autenticazione.md. Includi il diagramma dell'ordine di
 decompressione, la tabella dei byte (54 + 16 + 32 + 4 per blocco), perché v3, perché i
 parametri scrypt non stanno nel file, e l'elenco dei test cambiati col motivo.
 
@@ -544,9 +544,10 @@ i comandi, fermati e chiedi le cartelle dei risultati. Poi riprendi dal punto 3.
 # C. Controllo finale prima del merge
 
 - [ ] Report dello step 0 in `docs/filippo/`, dello step 1 in `docs/mattia/`, dello step 2 in `docs/sebastiano/`,
-  degli step 3-5 nella cartella di chi li esegue, più `REPORT_FASE5.md`
+  dello step 3 in `docs/filippo/`, degli step 4-5 nella cartella di chi li esegue, più `REPORT_FASE5.md`
 - [ ] Un commit per step, ognuno con la suite superata
 - [ ] `git diff 5b653f7 --stat` non contiene i file vietati della sezione A
-- [ ] Un file compresso sulla macchina di Mattia si decomprime su quella di Filippo, e viceversa
+- [ ] Un file compresso su ciascuna macchina (Filippo, Mattia, Sebastiano) si decomprime sulle
+  altre due: oggi usano Python 3.13, 3.12 e 3.14
 - [ ] Decisioni aggiornate in `PIANO_IMPLEMENTATIVO.md`
 - [ ] Revisione del diff da parte di un altro membro del gruppo
