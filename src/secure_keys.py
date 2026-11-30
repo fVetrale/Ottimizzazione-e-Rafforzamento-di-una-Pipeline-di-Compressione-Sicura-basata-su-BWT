@@ -83,9 +83,15 @@ def normalize_password(password: str) -> bytes:
     if not normalized:
         raise ValueError("password must not be empty")
     try:
-        return normalized.encode("utf-8")
+        encoded = normalized.encode("utf-8")
     except UnicodeEncodeError:
-        raise ValueError("password cannot be encoded as UTF-8") from None
+        encoded = None
+    # Raised outside the except block: "from None" would only hide the original
+    # error, whose ``object`` attribute holds the whole password, and leave it
+    # reachable through ``__context__``.
+    if encoded is None:
+        raise ValueError("password cannot be encoded as UTF-8")
+    return encoded
 
 
 def derive_master_key(password: str, nonce: bytes) -> bytes:

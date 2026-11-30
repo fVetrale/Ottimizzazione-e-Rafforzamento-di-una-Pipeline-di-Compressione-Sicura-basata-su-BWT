@@ -1,18 +1,19 @@
 # Fase 5 (hardening): prompt per l'implementazione
 
-Branch: `mattia-sicurezza`, dal commit `5b653f7`. Report in `docs/mattia/`.
+Branch: `mattia-sicurezza`, dal commit `5b653f7`. Step 1 completato da Mattia e revisionato; lo step 2 è di Sebastiano.
+Ogni report va nella cartella di chi esegue lo step (step 2: `docs/sebastiano/`).
 
 ## Come usare questo file
 
 1. All'inizio di **ogni** sessione con l'agente, incolla la sezione **A (Contesto comune)**.
-2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 1 a 5.
-   Lo step 0 è già stato completato da Filippo.
+2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 2 a 5.
+   Gli step 0 (Filippo) e 1 (Mattia) sono già completati.
 3. Passa al prompt successivo solo quando il **cancello** dello step è superato e hai fatto il commit.
 
 | Step | Cosa produce | Dipende da | La pipeline cambia? |
 |---|---|---|---|
 | 0 | Misure di riferimento (**già fatto** da Filippo) | nessuno | no |
-| 1 | `secure_keys.py`: chiavi, permutazioni, tag | 0 | no |
+| 1 | `secure_keys.py`: chiavi, permutazioni, tag (**già fatto** da Mattia) | 0 | no |
 | 2 | sBWT e bMTF che accettano permutazioni pronte | 1 | no |
 | 3 | Formato v3, chiavi per blocco, Encrypt-then-MAC, limiti | 2 | **sì** |
 | 4 | Suite di hardening e prova per mutazioni | 3 | solo se emergono difetti |
@@ -33,7 +34,7 @@ che ti do dopo questo contesto, e non anticipare quelli successivi.
 1. Leggi la Fase 5 in PIANO_IMPLEMENTATIVO.md e tutti i file citati nello step.
 2. Verifica che gli step precedenti ci siano davvero (codice, test e report).
 3. Esegui la suite: .venv/bin/python -m unittest discover -s tests
-   Al commit 5b653f7 i test sono 97, tutti superati.
+   Al commit 5b653f7 i test erano 97; dopo lo step 1 sono 134, tutti superati.
 4. Se il codice contraddice queste istruzioni, fermati e segnalalo: non improvvisare.
 Se sei su Windows, esegui i comandi dentro WSL. pytest non è installato: usa unittest.
 
@@ -97,7 +98,7 @@ chiave di blocco --SHAKE-256 + Fisher-Yates--> permutazione di 256 byte
   serve la guardia if __name__ == "__main__".
 
 ## Report di fine step
-Crea docs/mattia/fase5-stepN-<argomento>.md, in italiano e con questa struttura:
+Crea il file indicato nello step, in italiano e con questa struttura:
 
 # Fase 5, step N: <titolo>
 Data, commit di partenza, macchina (CPU, RAM, OS/WSL, versione di Python).
@@ -130,7 +131,7 @@ Non c'è nulla da eseguire. Il riferimento è `benchmarks/results/fase_4_3_mtf_i
 misurato sulla macchina delle fasi precedenti; il codice da allora non è cambiato. Totali,
 stadi e verifiche sono in `docs/filippo/fase5-step0-riferimento.md`.
 
-## Step 1: modulo delle chiavi
+## Step 1: modulo delle chiavi (già completato)
 
 ````markdown
 # STEP 1: src/secure_keys.py
@@ -151,7 +152,8 @@ DOMAIN_SBWT = b"sbwt"; DOMAIN_BMTF = b"bmtf"
 - normalize_password(password: str) -> bytes
   TypeError se non è str; ValueError se vuota o non codificabile in UTF-8 (surrogati
   isolati), senza riportare la password nel messaggio né nella catena delle eccezioni
-  (raise ... from None). NFC prima della codifica.
+  (solleva FUORI dall'except: from None lascia la password in __context__). NFC prima
+  della codifica.
 - derive_master_key(password, nonce) -> bytes
   Legge le costanti SCRYPT_* del modulo A OGNI CHIAMATA, non come default dei parametri:
   così i test possono sostituirle.
@@ -187,6 +189,8 @@ Interni: password="chiave-test", nonce=bytes(range(16)), parametri scrypt reali
   K_enc   d725c38c8add1c675826b66e0d5192d9d94d798ffa11f1e86c0d70ca675cf146
   K_mac   989075b6155deae957222b2f7cfae0854a34491dfc8ecd63cc10bc89fc694b02
   chiave sbwt 0  6cb63f6e48638c706bcb99c9c0fdf81612923c3006149f585bc8d8bb027b334b
+  chiave sbwt 1      17a66f09be30c387b1c63910bd0e14dbb76205d8fb4a62fc44f3401ffcf0c9e5
+  chiave sbwt 2**32  b141fc0b31943b8cc6cfbd2282fe79dc70c4d201a61a94b373b0cdc92b59f42e
   chiave bmtf 0  ba9a0ada1cb6d4ae44c05119c755c5c49d20fd176e9def2370fc14809cc9b975
   permutazione sbwt 0: primi 8 = 199 189 203 238 241 38 28 123
     SHA-256 = 8453df2fa7d307460c3f67144d5ff78a7eb2489741645509e1005a3983467d5f
@@ -233,7 +237,7 @@ uscirebbero il doppio delle volte).
 # STEP 2: sBWT e bMTF ricevono la permutazione
 
 ## Prerequisito
-Step 1 completato.
+Step 1 completato: leggi docs/mattia/fase5-step1-chiavi.md, compresa la revisione finale.
 
 ## Obiettivo
 Aggiungere percorsi che ricevono una permutazione già pronta, accanto a quelli storici.
@@ -285,8 +289,9 @@ COMPATIBILITÀ: prima di modificare, salva fuori dal repo l'output di bwt_bytes 
 secure_encode su casi fissi; dopo, devono essere identici.
 
 ## Report
-docs/mattia/fase5-step2-permutazioni.md. Spiega perché il codice storico resta (DC3 e
-riproducibilità), con le misure di andata e inversa rispetto a prima su book1.
+docs/sebastiano/fase5-step2-permutazioni.md. Spiega perché il codice storico resta (DC3 e
+riproducibilità), con le misure locali e indicative di andata e inversa rispetto a prima su book1
+(non con run_baseline.py).
 
 ## Cancello
 - [ ] Output dei percorsi storici identico
@@ -538,7 +543,8 @@ i comandi, fermati e chiedi le cartelle dei risultati. Poi riprendi dal punto 3.
 
 # C. Controllo finale prima del merge
 
-- [ ] Report dello step 0 in `docs/filippo/`, degli step 1-5 in `docs/mattia/`, più `REPORT_FASE5.md`
+- [ ] Report dello step 0 in `docs/filippo/`, dello step 1 in `docs/mattia/`, dello step 2 in `docs/sebastiano/`,
+  degli step 3-5 nella cartella di chi li esegue, più `REPORT_FASE5.md`
 - [ ] Un commit per step, ognuno con la suite superata
 - [ ] `git diff 5b653f7 --stat` non contiene i file vietati della sezione A
 - [ ] Un file compresso sulla macchina di Mattia si decomprime su quella di Filippo, e viceversa

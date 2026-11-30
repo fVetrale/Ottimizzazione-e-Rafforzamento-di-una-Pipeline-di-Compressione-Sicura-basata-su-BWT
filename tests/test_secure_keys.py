@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 import os
 import random
@@ -32,6 +33,13 @@ INTERNAL_K_MAC = bytes.fromhex(
 )
 INTERNAL_SBWT_KEY_0 = bytes.fromhex(
     "6cb63f6e48638c706bcb99c9c0fdf81612923c3006149f585bc8d8bb027b334b"
+)
+# Indices above 0 pin the encoding of the index: big endian, on all 8 bytes.
+INTERNAL_SBWT_KEY_1 = bytes.fromhex(
+    "17a66f09be30c387b1c63910bd0e14dbb76205d8fb4a62fc44f3401ffcf0c9e5"
+)
+INTERNAL_SBWT_KEY_2_32 = bytes.fromhex(
+    "b141fc0b31943b8cc6cfbd2282fe79dc70c4d201a61a94b373b0cdc92b59f42e"
 )
 INTERNAL_BMTF_KEY_0 = bytes.fromhex(
     "ba9a0ada1cb6d4ae44c05119c755c5c49d20fd176e9def2370fc14809cc9b975"
@@ -82,6 +90,10 @@ class TestPassword(unittest.TestCase):
                 sk.derive_keys(decomposed, INTERNAL_NONCE),
             )
 
+    def test_compatibility_characters_are_preserved(self):
+        # NFC keeps the "fi" ligature; NFKC would turn it into two letters.
+        self.assertEqual(sk.normalize_password("\ufb01le"), b"\xef\xac\x81le")
+
     def test_empty_password_rejected(self):
         with self.assertRaises(ValueError):
             sk.normalize_password("")
@@ -97,7 +109,7 @@ class TestPassword(unittest.TestCase):
             sk.normalize_password(secret)
         exc = ctx.exception
         self.assertIsNone(exc.__cause__)
-        self.assertTrue(exc.__suppress_context__)
+        self.assertIsNone(exc.__context__)
         self.assertNotIn("segreto", str(exc))
         self.assertNotIn("privato", str(exc))
         self.assertNotIn("\ud800", str(exc))
@@ -205,6 +217,14 @@ class TestKeySeparation(unittest.TestCase):
                 for index in range(100):
                     derived.add(sk.derive_block_key(INTERNAL_K_ENC, nonce, domain, index))
         self.assertEqual(len(derived), 3 * 2 * 100)
+
+    def test_block_key_vectors_for_larger_indices(self):
+        for index, expected in ((1, INTERNAL_SBWT_KEY_1), (2**32, INTERNAL_SBWT_KEY_2_32)):
+            with self.subTest(index=index):
+                self.assertEqual(
+                    sk.derive_block_key(INTERNAL_K_ENC, INTERNAL_NONCE, sk.DOMAIN_SBWT, index),
+                    expected,
+                )
 
 
 class TestPermutation(unittest.TestCase):
@@ -316,6 +336,17 @@ class TestTag(unittest.TestCase):
             with self.subTest(length=len(bad_tag)):
                 self.assertFalse(sk.verify_tag(INTERNAL_K_MAC, b"dati di prova", bad_tag))
 
+    def test_tag_comparison_uses_compare_digest(self):
+        for outcome in (True, False):
+            with (
+                self.subTest(outcome=outcome),
+                mock.patch.object(sk.hmac, "compare_digest", return_value=outcome) as compare,
+            ):
+                self.assertIs(
+                    sk.verify_tag(INTERNAL_K_MAC, b"dati di prova", INTERNAL_TAG), outcome
+                )
+                compare.assert_called_once_with(INTERNAL_TAG, INTERNAL_TAG)
+
     def test_memoryview_accepted(self):
         raw = b"prefix-dati di prova-suffix"
         mv_data = memoryview(raw)[7:-7]
@@ -407,6 +438,12 @@ class TestNoLeak(unittest.TestCase):
         self.assertNotIn(mac.hex(), rendered)
         self.assertNotIn(repr(enc), rendered)
         self.assertNotIn(repr(mac), rendered)
+
+    def test_derived_keys_cannot_be_reassigned(self):
+        keys = sk.DerivedKeys(enc=bytes(32), mac=bytes(32))
+        for name in ("enc", "mac"):
+            with self.subTest(name), self.assertRaises(dataclasses.FrozenInstanceError):
+                setattr(keys, name, b"x" * 32)
 
 
 if __name__ == "__main__":
