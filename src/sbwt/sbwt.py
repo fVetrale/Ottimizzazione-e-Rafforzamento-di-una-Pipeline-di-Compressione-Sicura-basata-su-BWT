@@ -44,33 +44,31 @@ def bwt_bytes(data: bytes, key) -> tuple[bytes, int]:
     return transformed, primary_index
 
 
-def ibwt_bytes(last_column: bytes, key, primary_index: int) -> bytes:
-    """Invert :func:`bwt_bytes` using its primary row index."""
-    if not isinstance(last_column, bytes):
-        raise TypeError("last_column must be bytes")
-    if not last_column:
-        if primary_index != 0:
-            raise ValueError("empty transform requires primary_index=0")
-        return b""
-    if not isinstance(primary_index, int) or isinstance(primary_index, bool):
-        raise TypeError("primary_index must be an integer")
-    if not 0 <= primary_index < len(last_column):
-        raise ValueError("primary_index is outside the transformed block")
+def _validate_order(order: bytes) -> None:
+    """Validate that ``order`` is a 256-byte permutation of 0..255."""
+    if not isinstance(order, bytes):
+        raise TypeError("order must be bytes")
+    if len(order) != 256 or len(set(order)) != 256:
+        raise ValueError("order must be a permutation of 0..255")
 
+
+def _rank_table_from_order(order: bytes):
+    """Build a 256-entry uint8 table mapping each byte value to its rank."""
     import numpy as np
 
-    alphabet = sorted(set(last_column))
-    secret_order = customSort.getSecretSort(alphabet, key)
-    ordered_alphabet = sorted(alphabet, key=secret_order.__getitem__)
+    table = np.empty(256, dtype=np.uint8)
+    table[np.frombuffer(order, dtype=np.uint8)] = np.arange(256, dtype=np.uint8)
+    return table
+
+
+def _ibwt_with_rank_table(last_column: bytes, table, primary_index: int) -> bytes:
+    """Invert a BWT block from a 256-entry byte-to-rank lookup table."""
+    import numpy as np
 
     n = len(last_column)
     # Indici a 32 bit finché bastano: metà memoria e accessi più veloci.
     index_type = np.int32 if n < 2**31 else np.int64
     symbols = np.frombuffer(last_column, dtype=np.uint8)
-
-    table = np.zeros(256, dtype=np.uint8)
-    for rank, byte_val in enumerate(ordered_alphabet):
-        table[byte_val] = rank
 
     mapped = table[symbols]
     P = np.argsort(mapped, kind="stable")
@@ -101,6 +99,78 @@ def ibwt_bytes(last_column: bytes, key, primary_index: int) -> bytes:
             jump = jump[jump]
 
     return symbols[rows[::-1]].tobytes()
+
+
+def bwt_bytes_with_order(data: bytes, order: bytes) -> tuple[bytes, int]:
+    """Transform bytes without a sentinel using an explicit 256-byte order.
+
+    ``order[k]`` is the byte value with rank ``k`` in ``0..255``.
+    """
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    _validate_order(order)
+    if not data:
+        return b"", 0
+
+    import numpy as np
+    from pydivsufsort import divsufsort
+
+    n = len(data)
+    table = _rank_table_from_order(order)
+    symbols = np.frombuffer(data, dtype=np.uint8)
+    mapped = table[symbols]
+    doubled = np.concatenate((mapped, mapped))
+    suffixes = divsufsort(doubled)
+    rotations = suffixes[suffixes < n]
+    primary_index = int(np.flatnonzero(rotations == 0)[0])
+    transformed = symbols[(rotations - 1) % n].tobytes()
+    return transformed, primary_index
+
+
+def ibwt_bytes_with_order(
+    last_column: bytes, order: bytes, primary_index: int
+) -> bytes:
+    """Invert :func:`bwt_bytes_with_order` using an explicit 256-byte order."""
+    if not isinstance(last_column, bytes):
+        raise TypeError("last_column must be bytes")
+    _validate_order(order)
+    if not isinstance(primary_index, int) or isinstance(primary_index, bool):
+        raise TypeError("primary_index must be an integer")
+    if not last_column:
+        if primary_index != 0:
+            raise ValueError("empty transform requires primary_index=0")
+        return b""
+    if not 0 <= primary_index < len(last_column):
+        raise ValueError("primary_index is outside the transformed block")
+
+    table = _rank_table_from_order(order)
+    return _ibwt_with_rank_table(last_column, table, primary_index)
+
+
+def ibwt_bytes(last_column: bytes, key, primary_index: int) -> bytes:
+    """Invert :func:`bwt_bytes` using its primary row index."""
+    if not isinstance(last_column, bytes):
+        raise TypeError("last_column must be bytes")
+    if not last_column:
+        if primary_index != 0:
+            raise ValueError("empty transform requires primary_index=0")
+        return b""
+    if not isinstance(primary_index, int) or isinstance(primary_index, bool):
+        raise TypeError("primary_index must be an integer")
+    if not 0 <= primary_index < len(last_column):
+        raise ValueError("primary_index is outside the transformed block")
+
+    import numpy as np
+
+    alphabet = sorted(set(last_column))
+    secret_order = customSort.getSecretSort(alphabet, key)
+    ordered_alphabet = sorted(alphabet, key=secret_order.__getitem__)
+
+    table = np.zeros(256, dtype=np.uint8)
+    for rank, byte_val in enumerate(ordered_alphabet):
+        table[byte_val] = rank
+
+    return _ibwt_with_rank_table(last_column, table, primary_index)
 
 # inversa della BWT che utilizza gli array dei suffissi
 def ibwt_from_suffix(string, key):

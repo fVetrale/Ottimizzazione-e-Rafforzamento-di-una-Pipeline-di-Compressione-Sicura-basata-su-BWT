@@ -46,6 +46,54 @@ def secure_decode(input: List[int], alphabeth, key, block_size, output_bytes=Fal
         return b"".join(output_string)
     return "".join(output_string)
 
+
+def _validate_permutation(perm: bytes) -> bytes:
+    """Validate that a block permutation is a 256-byte permutation of 0..255."""
+    if not isinstance(perm, bytes):
+        raise TypeError("permutation must return bytes")
+    if len(perm) != 256 or len(set(perm)) != 256:
+        raise ValueError("permutation must be a permutation of 0..255")
+    return perm
+
+
+def _validate_block_args(block_size: int, permutation) -> None:
+    if not isinstance(block_size, int) or isinstance(block_size, bool):
+        raise TypeError("block_size must be an integer")
+    if block_size <= 0:
+        raise ValueError("block_size must be positive")
+    if not callable(permutation):
+        raise TypeError("permutation must be callable")
+
+
+def encode_blocks(data: bytes, block_size: int, permutation) -> List[int]:
+    """Encode ``data`` block by block with independent MTF permutations."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    _validate_block_args(block_size, permutation)
+    if not data:
+        return []
+
+    output: List[int] = []
+    for block_index, start in enumerate(range(0, len(data), block_size)):
+        perm = _validate_permutation(permutation(block_index))
+        output.extend(mtf.encode(data[start:start + block_size], perm))
+    return output
+
+
+def decode_blocks(ranks, block_size: int, permutation) -> bytes:
+    """Decode MTF ``ranks`` block by block with independent permutations."""
+    if isinstance(ranks, (str, bytes, bytearray)) or not hasattr(ranks, "__len__") or not hasattr(ranks, "__getitem__"):
+        raise TypeError("ranks must be a sequence of integers")
+    _validate_block_args(block_size, permutation)
+    if len(ranks) == 0:
+        return b""
+
+    chunks: List[bytes] = []
+    for block_index, start in enumerate(range(0, len(ranks), block_size)):
+        perm = _validate_permutation(permutation(block_index))
+        chunks.append(mtf.decode(ranks[start:start + block_size], perm))
+    return b"".join(chunks)
+
 if __name__ == "__main__":
 
     input = "banana" + "\003"
