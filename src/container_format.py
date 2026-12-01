@@ -15,18 +15,18 @@ Layout::
     metadata            metadata_size bytes (opaque, reserved)
     huffman table       huffman_table_size bytes (canonical code lengths)
     payload             payload_size bytes (Huffman bitstream)
-    tag                 0 or TAG_SIZE bytes (authentication tag, phase 5)
+    tag                 TAG_SIZE bytes (HMAC-SHA256 of everything before it)
 
 The BWT blocks are not stored individually: they all have ``bwt_block_size``
 bytes except the last one, whose length follows from ``original_size``.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import struct
 
 
 MAGIC = b"SBWT"
-VERSION = 2
+VERSION = 3
 CODER_HUFFMAN = 1
 SUPPORTED_CODERS = (CODER_HUFFMAN,)
 NONCE_SIZE = 16
@@ -43,11 +43,17 @@ _U64_MAX = 0xFFFFFFFFFFFFFFFF
 # huffman_table_size, payload_size, tag_size
 _HEADER = struct.Struct(">4sBBBBQIIIQIIQH")
 _U32 = struct.Struct(">I")
+_TAG_SIZE_FIELD = struct.Struct(">H")   # last header field
 HEADER_SIZE = _HEADER.size
+MIN_CONTAINER_SIZE = HEADER_SIZE + NONCE_SIZE + TAG_SIZE
 
 
 class ContainerFormatError(ValueError):
     """Raised when a container is truncated, malformed, or unsupported."""
+
+
+class AuthenticationError(ContainerFormatError):
+    """Raised when the tag does not match: wrong password or tampered file."""
 
 
 @dataclass(frozen=True)
@@ -104,7 +110,7 @@ def validate(container: Container) -> None:
     if container.coder not in SUPPORTED_CODERS:
         raise ContainerFormatError(f"unsupported entropy coder: {container.coder}")
     _check_bytes("nonce", container.nonce, allowed_sizes=(NONCE_SIZE,))
-    _check_bytes("tag", container.tag, allowed_sizes=(0, TAG_SIZE))
+    _check_bytes("tag", container.tag, allowed_sizes=(TAG_SIZE,))
     _check_bytes("metadata", container.metadata, maximum=MAX_METADATA_SIZE)
     _check_bytes("Huffman table", container.huffman_table, maximum=MAX_HUFFMAN_TABLE_SIZE)
     _check_bytes("payload", container.payload)
@@ -160,6 +166,45 @@ def serialize(container: Container) -> bytes:
     ))
 
 
+def serialize_authenticated(container: Container, sign) -> bytes:
+    """Serialize ``container`` with the tag computed by ``sign``.
+
+    ``sign`` receives every byte except the tag and returns TAG_SIZE bytes.
+    ``tag_size`` is part of the authenticated header, so the container is
+    serialized with a placeholder of the final length: signing it with an
+    empty tag would authenticate a header different from the written one.
+    Any tag already present in ``container`` is ignored.
+    """
+    raw = serialize(replace(container, tag=bytes(TAG_SIZE)))
+    body = memoryview(raw)[:-TAG_SIZE]
+    tag = sign(body)
+    _check_bytes("tag", tag, allowed_sizes=(TAG_SIZE,))
+    return b"".join((body, tag))
+
+
+def read_prelude(blob: bytes) -> tuple[bytes, memoryview, bytes]:
+    """Return (nonce, authenticated body, tag) of a container NOT yet verified.
+
+    Reads only what is needed to check the tag: no other field is interpreted
+    and nothing is allocated according to values stored in the file. The body
+    is a view on ``blob``, so the caller must not change it in the meantime.
+    """
+    if not isinstance(blob, (bytes, bytearray, memoryview)):
+        raise TypeError("container data must be bytes")
+    view = memoryview(blob).cast("B")
+    if len(view) < MIN_CONTAINER_SIZE:
+        raise ContainerFormatError("truncated container")
+    if view[:len(MAGIC)] != MAGIC:
+        raise ContainerFormatError("invalid container magic")
+    version = view[len(MAGIC)]
+    if version != VERSION:
+        raise ContainerFormatError(f"unsupported container version: {version}")
+    if _TAG_SIZE_FIELD.unpack_from(view, HEADER_SIZE - _TAG_SIZE_FIELD.size)[0] != TAG_SIZE:
+        raise ContainerFormatError("invalid authentication-tag size")
+    nonce = bytes(view[HEADER_SIZE:HEADER_SIZE + NONCE_SIZE])
+    return nonce, view[:-TAG_SIZE], bytes(view[-TAG_SIZE:])
+
+
 def parse(data: bytes) -> Container:
     """Parse and fully validate a container before exposing its sections."""
     if not isinstance(data, (bytes, bytearray, memoryview)):
@@ -185,7 +230,7 @@ def parse(data: bytes) -> Container:
         raise ContainerFormatError("too many blocks")
     if metadata_size > MAX_METADATA_SIZE or huffman_size > MAX_HUFFMAN_TABLE_SIZE:
         raise ContainerFormatError("metadata section exceeds configured size limit")
-    if tag_size not in (0, TAG_SIZE):
+    if tag_size != TAG_SIZE:
         raise ContainerFormatError("invalid authentication-tag size")
 
     offset = HEADER_SIZE

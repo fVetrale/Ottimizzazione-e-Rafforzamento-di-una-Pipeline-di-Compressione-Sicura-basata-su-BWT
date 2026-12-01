@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+import struct
 from dataclasses import replace
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
@@ -19,6 +20,7 @@ def sample(**changes):
         payload=b"\x12\x34",
         nonce=bytes(range(cf.NONCE_SIZE)),
         huffman_table=b"\x00\x01\x00\x02\x01",
+        tag=b"\x77" * cf.TAG_SIZE,
     )
     return replace(base, **changes)
 
@@ -31,7 +33,7 @@ class TestRoundTrip(unittest.TestCase):
 
     def test_empty_input(self):
         empty = cf.Container(original_size=0, bwt_block_size=4, bmtf_block_size=8,
-                             primary_indices=(), symbol_count=0, payload=b"")
+                             primary_indices=(), symbol_count=0, payload=b"", tag=bytes(cf.TAG_SIZE))
         self.assertEqual(cf.parse(cf.serialize(empty)), empty)
 
     def test_exact_multiple_of_block_size(self):
@@ -59,12 +61,14 @@ class TestSerializeRejects(unittest.TestCase):
             "missing payload": sample(payload=b""),
             "short nonce": sample(nonce=b"\x00" * 8),
             "bad tag size": sample(tag=b"\x00" * 5),
+            "missing tag": sample(tag=b""),
             "negative size": sample(original_size=-1),
             "bool size": sample(bmtf_block_size=True),
             "indices as list": sample(primary_indices=[3, 0, 1]),
             "empty input with data": cf.Container(original_size=0, bwt_block_size=4,
                                                   bmtf_block_size=8, primary_indices=(),
-                                                  symbol_count=1, payload=b"x"),
+                                                  symbol_count=1, payload=b"x",
+                                                  tag=bytes(cf.TAG_SIZE)),
         }
         for name, container in cases.items():
             with self.subTest(name), self.assertRaises(cf.ContainerFormatError):
@@ -93,7 +97,7 @@ class TestParseRejects(unittest.TestCase):
 
     def test_rejects_header_tampering(self):
         # Flipping a header byte must be detected, except in the two fields that
-        # cannot be cross-checked without an authentication tag (phase 5).
+        # parse cannot cross-check: the pipeline detects them with the tag.
         accepted = []
         for position in range(cf.HEADER_SIZE):
             mutated = bytearray(self.data)
@@ -138,15 +142,102 @@ class TestParseRejects(unittest.TestCase):
         with self.assertRaises(cf.ContainerFormatError):
             cf.serialize(sample(coder=2))
 
-    def test_rejects_previous_version(self):
-        mutated = bytearray(self.data)
-        mutated[4] = 1
-        with self.assertRaisesRegex(cf.ContainerFormatError, "unsupported container version"):
-            cf.parse(bytes(mutated))
+    def test_rejects_previous_versions(self):
+        for version in (1, 2):
+            mutated = bytearray(self.data)
+            mutated[4] = version
+            for reader in (cf.parse, cf.read_prelude):
+                with self.subTest(version=version, reader=reader.__name__), \
+                        self.assertRaisesRegex(cf.ContainerFormatError, "unsupported container version"):
+                    reader(bytes(mutated))
+
+    def test_rejects_every_tag_size_except_32(self):
+        for size in (0, 31, 33, 64, 0xFFFF):
+            mutated = bytearray(self.data)
+            mutated[52:54] = struct.pack(">H", size)
+            for reader in (cf.parse, cf.read_prelude):
+                with self.subTest(size=size, reader=reader.__name__), \
+                        self.assertRaisesRegex(cf.ContainerFormatError, "authentication-tag size"):
+                    reader(bytes(mutated))
+
+    def test_rejects_consistent_container_without_tag(self):
+        stripped = bytearray(self.data[:-cf.TAG_SIZE])
+        stripped[52:54] = b"\x00\x00"
+        with self.assertRaises(cf.ContainerFormatError):
+            cf.parse(bytes(stripped))
 
     def test_parse_requires_bytes(self):
         with self.assertRaises(TypeError):
             cf.parse("SBWT")
+
+
+class TestSerializeAuthenticated(unittest.TestCase):
+    TAG = bytes(range(100, 132))
+
+    def test_signs_everything_but_the_tag_with_the_final_header(self):
+        seen = []
+
+        def sign(body):
+            seen.append(bytes(body))
+            return self.TAG
+
+        raw = cf.serialize_authenticated(sample(), sign)
+        self.assertEqual(seen, [raw[:-32]])
+        self.assertEqual(raw[-32:], self.TAG)
+        self.assertEqual(raw[52:54], b"\x00\x20")
+        self.assertEqual(cf.parse(raw), sample(tag=self.TAG))
+
+    def test_previous_tag_does_not_influence_the_result(self):
+        for tag in (b"", b"\x01" * 5, b"\x02" * 32):
+            with self.subTest(tag=tag):
+                self.assertEqual(cf.serialize_authenticated(sample(tag=tag), lambda body: self.TAG),
+                                 cf.serialize_authenticated(sample(), lambda body: self.TAG))
+
+    def test_rejects_wrong_signature(self):
+        for tag in (b"", bytes(31), bytes(33), "x" * 32, None):
+            with self.subTest(tag=tag), self.assertRaises(cf.ContainerFormatError):
+                cf.serialize_authenticated(sample(), lambda body: tag)
+
+
+class TestReadPrelude(unittest.TestCase):
+    def setUp(self):
+        self.data = cf.serialize(sample())
+
+    def test_splits_nonce_body_and_tag(self):
+        for kind in (bytes, bytearray, memoryview):
+            with self.subTest(kind=kind.__name__):
+                nonce, body, tag = cf.read_prelude(kind(self.data))
+                self.assertEqual(nonce, bytes(range(16)))
+                self.assertIsInstance(body, memoryview)
+                self.assertEqual(bytes(body), self.data[:-32])
+                self.assertEqual(tag, b"\x77" * 32)
+
+    def test_every_length_below_minimum_is_rejected(self):
+        self.assertEqual(cf.MIN_CONTAINER_SIZE, 102)
+        for size in range(102):
+            with self.subTest(size=size), self.assertRaisesRegex(cf.ContainerFormatError, "truncated"):
+                cf.read_prelude(self.data[:size])
+        cf.read_prelude(self.data[:102])
+
+    def test_rejects_wrong_magic(self):
+        for position in range(4):
+            mutated = bytearray(self.data)
+            mutated[position] ^= 1
+            with self.subTest(position=position), self.assertRaisesRegex(cf.ContainerFormatError, "magic"):
+                cf.read_prelude(bytes(mutated))
+
+    def test_other_header_fields_are_not_interpreted(self):
+        mutated = bytearray(self.data)
+        mutated[5:52] = b"\xff" * 47
+        self.assertEqual(cf.read_prelude(bytes(mutated))[0], bytes(range(16)))
+
+    def test_requires_bytes(self):
+        for value in ("SBWT" * 50, None, [1] * 200):
+            with self.subTest(type=type(value).__name__), self.assertRaises(TypeError):
+                cf.read_prelude(value)
+
+    def test_authentication_error_is_a_format_error(self):
+        self.assertTrue(issubclass(cf.AuthenticationError, cf.ContainerFormatError))
 
 
 if __name__ == "__main__":

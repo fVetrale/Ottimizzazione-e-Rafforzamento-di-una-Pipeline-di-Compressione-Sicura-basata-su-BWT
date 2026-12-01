@@ -15,10 +15,13 @@ import unittest
 from dataclasses import replace
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import container_format as cf
 import pipeline
+import secure_keys
 from bmtf import fast_mtf
+from kdf_support import LightScryptMixin
 from pc.symbol_huffman import (
     MAX_CODE_LENGTH,
     deserialize_code_lengths,
@@ -143,88 +146,161 @@ class TestMtfBounds(unittest.TestCase):
         self.assertEqual(fast_mtf.fast_mtf_decode(ranks, [10, 20, 30]), [30, 30, 10])
 
 
-def forge(original_size, symbols, **changes):
-    """Build a structurally valid container around an arbitrary RLE stream."""
+def re_sign(blob):
+    """Replace the tag with the right one for the nonce stored in ``blob``."""
+    keys = secure_keys.derive_keys(KEY, bytes(blob[54:70]))
+    return bytes(blob[:-32]) + secure_keys.compute_tag(keys.mac, bytes(blob[:-32]))
+
+
+def forge(original_size, symbols, sign=True, **changes):
+    """Build a structurally valid container around an arbitrary RLE stream.
+
+    It is signed with the right key, as someone who knows the password could
+    do: otherwise every test would stop at the tag, before the decoder.
+    """
     bits, lengths, count = huffman_encode_symbols(symbols)
     container = cf.Container(
         original_size=original_size, bwt_block_size=pipeline.BWT_BLOCK_SIZE,
         bmtf_block_size=pipeline.MIN_BMTF_BLOCK,
         primary_indices=tuple(0 for _ in range(cf.expected_block_count(original_size, pipeline.BWT_BLOCK_SIZE))),
         symbol_count=count, payload=bits, nonce=NONCE,
-        huffman_table=serialize_code_lengths(lengths),
+        huffman_table=serialize_code_lengths(lengths), tag=bytes(cf.TAG_SIZE),
     )
-    return cf.serialize(replace(container, **changes))
+    raw = cf.serialize(replace(container, **changes))
+    return re_sign(raw) if sign else raw
 
 
-class TestPipelineRejectsForgedFiles(unittest.TestCase):
+class TestPipelineRejectsForgedFiles(LightScryptMixin, unittest.TestCase):
+    def assert_rejected(self, message, *forge_args, limit=None, **changes):
+        """Signed: the decoder itself rejects it. Unsigned: it stops at the tag."""
+        with self.assertRaisesRegex(cf.ContainerFormatError, message) as caught:
+            pipeline.decompress_bytes(forge(*forge_args, **changes), KEY, processes=1,
+                                      max_output_size=limit)
+        self.assertIs(type(caught.exception), cf.ContainerFormatError)
+        with self.assertRaises(cf.AuthenticationError):
+            pipeline.decompress_bytes(forge(*forge_args, sign=False, **changes), KEY,
+                                      processes=1, max_output_size=limit)
+
+    def test_forged_valid_file_is_decoded_only_if_signed(self):
+        # Positive control: forge() really reaches the end of the decoder.
+        self.assertEqual(len(pipeline.decompress_bytes(forge(10, [2] * 10), KEY, processes=1)), 10)
+        with self.assertRaises(cf.AuthenticationError):
+            pipeline.decompress_bytes(forge(10, [2] * 10, sign=False), KEY, processes=1)
+
     def test_rle_bomb_with_small_declared_size(self):
-        blob = forge(1000, [RUNB] * 60 + [2])
         start = time.perf_counter()
-        with self.assertRaises(cf.ContainerFormatError):
-            pipeline.decompress_bytes(blob, KEY, processes=1)
+        self.assert_rejected("corrupted payload", 1000, [RUNB] * 60 + [2])
         self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_declared_size_above_caller_limit(self):
-        blob = forge(10**9, [RUNA, 2])
-        with self.assertRaises(cf.ContainerFormatError):
-            pipeline.decompress_bytes(blob, KEY, processes=1, max_output_size=10**6)
+        self.assert_rejected("allowed maximum", 10**9, [RUNA, 2], limit=10**6)
+
+    def test_output_limit_is_exact(self):
+        blob = forge(10, [2] * 10)
+        self.assertEqual(len(pipeline.decompress_bytes(blob, KEY, processes=1, max_output_size=10)), 10)
+        self.assert_rejected("allowed maximum", 10, [2] * 10, limit=9)
 
     def test_rle_symbol_above_byte_alphabet(self):
-        with self.assertRaises(cf.ContainerFormatError):
-            pipeline.decompress_bytes(forge(10, [300] * 10), KEY, processes=1)
+        self.assert_rejected("corrupted payload", 10, [300] * 10)
 
     def test_decoded_length_mismatch(self):
-        with self.assertRaises(cf.ContainerFormatError):
-            pipeline.decompress_bytes(forge(10, [2] * 5), KEY, processes=1)
+        self.assert_rejected("decoded length", 10, [2] * 5)
 
-    def test_tiny_bmtf_block_is_rejected(self):
-        blob = forge(10, [2] * 10, bmtf_block_size=1)
-        with self.assertRaises(cf.ContainerFormatError):
-            pipeline.decompress_bytes(blob, KEY, processes=1)
+    def test_bmtf_block_outside_limits(self):
+        for size in (1, pipeline.MIN_BMTF_BLOCK - 1, pipeline.MAX_BMTF_BLOCK + 1, 2**32 - 1):
+            with self.subTest(size=size):
+                self.assert_rejected("bMTF block size", 10, [2] * 10, bmtf_block_size=size)
+        for size in (pipeline.MIN_BMTF_BLOCK, pipeline.MAX_BMTF_BLOCK):
+            with self.subTest(size=size):
+                blob = forge(10, [2] * 10, bmtf_block_size=size)
+                self.assertEqual(len(pipeline.decompress_bytes(blob, KEY, processes=1)), 10)
+
+    def test_bwt_block_above_limit(self):
+        for size in ((16 << 20) + 1, 2**32 - 1):
+            with self.subTest(size=size):
+                self.assert_rejected("BWT block size", 10, [2] * 10, bwt_block_size=size)
+        blob = forge(10, [2] * 10, bwt_block_size=16 << 20)
+        self.assertEqual(len(pipeline.decompress_bytes(blob, KEY, processes=1)), 10)
+
+    def test_limits_apply_to_empty_files_too(self):
+        empty = dict(symbol_count=0, payload=b"", huffman_table=b"")
+        self.assertEqual(pipeline.decompress_bytes(forge(0, [2], **empty), KEY, processes=1), b"")
+        self.assert_rejected("BWT block size", 0, [2], bwt_block_size=0, **empty)
+        self.assert_rejected("bMTF block size", 0, [2], bmtf_block_size=0, **empty)
 
 
-class TestTampering(unittest.TestCase):
-    """Flip every byte (and random groups of bytes) of a real compressed file.
+class TestTampering(LightScryptMixin, unittest.TestCase):
+    """Alter every byte (and random groups of bytes) of a real compressed file.
 
-    Without an authentication tag (phase 5) some changes cannot be detected
-    and only produce different output. What must never happen is a crash with
-    another exception, a hang, or output of the wrong length.
+    Without re-signing, every alteration must be rejected. Re-signed, it
+    simulates a hostile file made by someone who knows the password: the
+    decoder is reached, some changes only produce different output, but there
+    must never be another exception, a hang, or output of the wrong length.
     """
 
     @classmethod
     def setUpClass(cls):
+        super().setUpClass()
         rng = random.Random(11)
         words = [b"segreto", b"bwt", b"chiave", b"blocco", b"\x00\x01", b"\xff"]
         cls.data = b" ".join(rng.choice(words) for _ in range(800))
         cls.blob = pipeline.compress_bytes(cls.data, KEY, processes=1, nonce=NONCE)
 
-    def check(self, blob):
+    def flips(self):
+        for position in range(len(self.blob)):
+            for mask in (0xFF, 0x01):
+                mutated = bytearray(self.blob)
+                mutated[position] ^= mask
+                yield position, bytes(mutated)
+
+    def random_corruptions(self):
+        rng = random.Random(5)
+        for _ in range(300):
+            mutated = bytearray(self.blob)
+            for _ in range(rng.randrange(1, 8)):
+                mutated[rng.randrange(len(mutated))] = rng.randrange(256)
+            if mutated != self.blob:
+                yield bytes(mutated)
+
+    def check_signed(self, blob):
         try:
             out = pipeline.decompress_bytes(blob, KEY, processes=1)
-        except cf.ContainerFormatError:
+        except cf.ContainerFormatError as exc:
+            self.assertIs(type(exc), cf.ContainerFormatError)
             return "rejected"
         self.assertEqual(len(out), len(self.data))
         return "same" if out == self.data else "different"
 
-    def test_every_single_byte_flip(self):
-        start = time.perf_counter()
-        outcomes = {"rejected": 0, "different": 0, "same": 0}
-        for position in range(len(self.blob)):
-            mutated = bytearray(self.blob)
-            mutated[position] ^= 0xFF
+    def test_every_single_byte_flip_is_rejected(self):
+        for position, mutated in self.flips():
+            # Magic, version and tag_size are checked before the tag.
+            before_tag = position <= 4 or position in (52, 53)
+            expected = cf.ContainerFormatError if before_tag else cf.AuthenticationError
             with self.subTest(position=position):
-                outcomes[self.check(bytes(mutated))] += 1
-        self.assertGreater(outcomes["rejected"], 0)
-        self.assertLess(time.perf_counter() - start, 60)
+                with self.assertRaises(cf.ContainerFormatError) as caught:
+                    pipeline.decompress_bytes(mutated, KEY, processes=1)
+                self.assertIs(type(caught.exception), expected)
 
-    def test_random_multi_byte_corruption(self):
-        rng = random.Random(5)
-        for trial in range(300):
-            mutated = bytearray(self.blob)
-            for _ in range(rng.randrange(1, 8)):
-                mutated[rng.randrange(len(mutated))] = rng.randrange(256)
+    def test_random_multi_byte_corruption_is_rejected(self):
+        for trial, mutated in enumerate(self.random_corruptions()):
+            with self.subTest(trial=trial), self.assertRaises(cf.ContainerFormatError):
+                pipeline.decompress_bytes(mutated, KEY, processes=1)
+
+    def test_signed_single_byte_flips_never_crash_the_decoder(self):
+        outcomes = {"rejected": 0, "different": 0, "same": 0}
+        for position, mutated in self.flips():
+            if position >= len(self.blob) - cf.TAG_SIZE:
+                break  # re-signing would restore the original file
+            with self.subTest(position=position):
+                outcomes[self.check_signed(re_sign(mutated))] += 1
+        # Both outcomes must occur, or the decoder was never really exercised.
+        self.assertGreater(outcomes["rejected"], 0)
+        self.assertGreater(outcomes["different"], 0)
+
+    def test_signed_random_corruption_never_crashes_the_decoder(self):
+        for trial, mutated in enumerate(self.random_corruptions()):
             with self.subTest(trial=trial):
-                self.check(bytes(mutated))
+                self.check_signed(re_sign(mutated))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ Chi chiama queste funzioni da uno script deve usare la guardia
 in processi avviati con "spawn".
 """
 
+import contextlib
 import os
 import time
 
@@ -36,9 +37,14 @@ def check_mode(mode: int) -> None:
 def write_atomically(path: str, data: bytes) -> None:
     """Scrive ``data`` in ``path`` senza lasciare file a metà in caso di errore."""
     temporary = path + ".tmp"
-    with open(temporary, "wb") as handle:
-        handle.write(data)
-    os.replace(temporary, path)
+    try:
+        with open(temporary, "wb") as handle:
+            handle.write(data)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
 
 
 def print_timings(timings: dict, total_name: str, total: float) -> None:
@@ -49,7 +55,11 @@ def print_timings(timings: dict, total_name: str, total: float) -> None:
 
 
 def compress_file(input_path: str, output_path: str, secret_key: str) -> int:
-    """Comprime ``input_path`` in ``output_path``; restituisce la dimensione scritta."""
+    """Comprime ``input_path`` in ``output_path``; restituisce la dimensione scritta.
+
+    Non c'è un limite sulla dimensione, ma ``decompressione`` e, se non si alza
+    ``max_output_size``, ``decompress_file`` rifiutano file originali oltre 1 GiB.
+    """
     start = time.perf_counter()
     with open(input_path, "rb") as handle:
         data = handle.read()
