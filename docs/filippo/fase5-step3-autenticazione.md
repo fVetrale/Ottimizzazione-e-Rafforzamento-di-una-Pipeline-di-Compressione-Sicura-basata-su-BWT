@@ -72,7 +72,7 @@ Header, ordine dei campi, RLE, Huffman e firme di `compressione()` e `decompress
 
 - `.venv/bin/python -m unittest discover -s tests`: 183 su 183, anche rieseguita una seconda volta.
 - Da `src/`, `../.venv/bin/python tester.py alice29.txt chiave 0`: `decompression was successful`. I due file creati in `TestFiles/Output` sono stati rimossi.
-- Script fuori dal repo: round-trip di 18 input (vuoto, 1 byte, testo, binario casuale, 6 MiB e i 13 file direttamente in `TestFiles/Input`, fino a 102 MB), con 1 e con 4 processi: output compresso identico e originale restituito in tutti i casi.
+- Script fuori dal repo: round-trip di 17 input distinti (vuoto, 1 byte, binario casuale, 6 MiB e i 13 file direttamente in `TestFiles/Input`, fino a 102 MB), con 1 e con 4 processi: output compresso identico e originale restituito in tutti i casi.
 - Mutazioni su una copia del progetto, con i quattro file di test modificati: 34 su 34 rilevate, 2 varianti neutre su 2 senza errori. Nella prima esecuzione una variante "neutra" conteneva un errore di sintassi dello script; corretta, è stata rieseguita.
 - Un file v2 di 50 ripetizioni di "ciao", prodotto dal codice precedente, è rifiutato con `ContainerFormatError` (è più corto di 102 byte, quindi per la lunghezza); il rifiuto per versione è coperto dai test con versione 1 e 2.
 - `grep` su `pipeline.py`: nessun uso di `transform_key`, `secure_encode`, `secure_decode`, `customSort`. I file vietati non risultano modificati rispetto a `5b653f7`.
