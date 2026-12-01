@@ -100,3 +100,18 @@ Non applicabile: su esplicita richiesta dell'utente ("Non eseguire benchmark, ef
 
 - **Mutazione 9 non coperta direttamente in `test_hardening.py`**: resta affidata ai test dedicati in `tests/test_secure_keys.py` (sempre parte della suite).
 - **Nessun benchmark eseguito in questo step**: le misure ufficiali sulle prestazioni e sull'overhead rispetto a `fase_4_3_mtf_inversa` restano demandate allo step 5 sulla macchina di riferimento.
+
+## Revisione finale (Filippo, 01/12/2026)
+
+Le 16 mutazioni, riscritte in modo indipendente su una copia di `67c0a41`, sono state tutte rilevate dalla suite completa; le 2 varianti neutre non hanno causato fallimenti. Ulteriori mutazioni hanno mostrato quattro lacune nei test, non difetti della pipeline: `src/` non è stato modificato. Sono stati aggiunti 7 test a `tests/test_hardening.py`:
+
+| Lacuna (mutazioni che sopravvivevano) | Test aggiunti |
+|---|---|
+| Tag calcolato solo sui primi 64 KiB | `TestLargeFileAuthentication` (2 test, file oltre 1 MiB) |
+| Permutazioni ripetute: `indice % 4` per sBWT o bMTF, `% 16` per sBWT | `TestBlockIndependence.test_permutations_never_repeat_over_more_than_256_blocks` |
+| `K_enc` passata ai worker nella funzione (`functools.partial`) | `TestWorkerSecrets.test_worker_functions_are_the_plain_module_functions` |
+| Password su stderr o nei log | `TestSecretsInOutput` (3 test, uno è il controllo positivo della cattura) |
+
+Dopo l'aggiunta, `test_hardening.py` contiene 26 test in 15 classi e la suite completa ne supera 209 su 209, in due esecuzioni consecutive (Python 3.13.13). Le 7 mutazioni della tabella e 7 varianti aggiuntive sono rilevate. Delle 16 mutazioni originali, dopo l'aggiunta sono state rieseguite solo la 1 e la 2.
+
+Limiti: la cattura copre l'output Python, non le scritture dirette sui descrittori; il test sulle permutazioni abbassa `MIN_BMTF_BLOCK` a 100 per ottenere molti blocchi da un input piccolo. Sopravvivono ancora due mutazioni: limite RLE allentato a 16 MiB e `pickle.loads` sui metadati.

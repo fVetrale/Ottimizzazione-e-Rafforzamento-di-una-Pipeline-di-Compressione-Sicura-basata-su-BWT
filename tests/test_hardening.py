@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import hmac
 import io
+import logging
 import os
 import pickle
 import random
@@ -198,6 +199,39 @@ class TestTampering(LightScryptMixin, unittest.TestCase):
         self.assertIs(type(caught.exception), cf.ContainerFormatError)
 
 
+class TestLargeFileAuthentication(LightScryptMixin, unittest.TestCase):
+    """The tag must cover the whole file, not only its first part."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Random bytes do not compress: the container is larger than 1 MiB.
+        data = random.Random(64).randbytes((1 << 20) + 5000)
+        cls.blob = pipeline.compress_bytes(data, KEY, processes=1, nonce=NONCE)
+
+    def test_tag_covers_every_byte_of_a_large_file(self):
+        self.assertGreater(len(self.blob), 1 << 20)
+        # Oracle: scrypt, HKDF and HMAC computed without secure_keys.
+        master = hashlib.scrypt(KEY.encode(), salt=NONCE, n=2**4, r=1, p=1, dklen=32)
+        prk = hmac.new(NONCE, master, hashlib.sha256).digest()
+        k_mac = hmac.new(prk, b"sbwt-v3-mac\x01", hashlib.sha256).digest()
+        self.assertEqual(
+            self.blob[-32:], hmac.new(k_mac, self.blob[:-32], hashlib.sha256).digest()
+        )
+
+    def test_alterations_far_from_the_start_are_rejected(self):
+        body_end = len(self.blob) - cf.TAG_SIZE
+        positions = [2**k for k in range(12, 21)]
+        positions += [2**k - 1 for k in range(12, 21)] + [body_end - 1]
+        for pos in positions:
+            mutated = bytearray(self.blob)
+            mutated[pos] ^= 0x01
+            with self.subTest(pos=pos):
+                with self.assertRaises(cf.AuthenticationError) as caught:
+                    pipeline.decompress_bytes(bytes(mutated), KEY, processes=1)
+                self.assertIs(type(caught.exception), cf.AuthenticationError)
+
+
 class TestVerifyFirst(LightScryptMixin, unittest.TestCase):
     def test_nothing_runs_before_tag_verification_and_all_run_when_valid(self):
         data = b"verifica ordine di decodifica " * 25
@@ -296,6 +330,31 @@ class TestBlockIndependence(LightScryptMixin, unittest.TestCase):
         all_perms = [perm for _domain, _idx, perm in recorded]
         self.assertEqual(len(set(all_perms)), len(all_perms))
 
+    def test_permutations_never_repeat_over_more_than_256_blocks(self):
+        original = secure_keys.permutation_for
+        recorded = []
+
+        def spy(k_enc, nonce, domain, index):
+            perm = original(k_enc, nonce, domain, index)
+            recorded.append((domain, perm))
+            return perm
+
+        data = random.Random(102).randbytes(30_000)
+        # The bMTF minimum is lowered only to get many blocks from a small input.
+        with mock.patch.object(pipeline, "MIN_BMTF_BLOCK", 100), mock.patch.object(
+            secure_keys, "permutation_for", side_effect=spy
+        ):
+            blob = pipeline.compress_bytes(data, KEY, bwt_block_size=100, processes=1)
+            encoding = list(recorded)
+            recorded.clear()
+            self.assertEqual(pipeline.decompress_bytes(blob, KEY, processes=1), data)
+
+        for phase, calls in (("compress", encoding), ("decompress", recorded)):
+            with self.subTest(phase=phase):
+                for domain in (secure_keys.DOMAIN_SBWT, secure_keys.DOMAIN_BMTF):
+                    self.assertGreater(sum(d == domain for d, _ in calls), 256)
+                self.assertEqual(len({perm for _, perm in calls}), len(calls))
+
     def test_identical_sbwt_blocks_give_different_transforms(self):
         block = b"abracadabra-blocco-identico-" * 20
         data = block + block
@@ -356,6 +415,27 @@ class TestWorkerSecrets(LightScryptMixin, unittest.TestCase):
                 self.assertNotIn(secret, serialized)
             for secret_str in secrets_text:
                 self.assertNotIn(secret_str, task_repr)
+
+
+    def test_worker_functions_are_the_plain_module_functions(self):
+        # A functools.partial or a closure could carry a key outside the tasks.
+        functions = []
+        original_map = pipeline._map_blocks
+
+        def spy_map(function, tasks, processes):
+            functions.append(function)
+            return original_map(function, tasks, processes)
+
+        with mock.patch.object(pipeline, "_map_blocks", side_effect=spy_map):
+            blob = pipeline.compress_bytes(b"abcdef" * 50, KEY, bwt_block_size=100, processes=1)
+            pipeline.decompress_bytes(blob, KEY, processes=1)
+        self.assertEqual(len(functions), 2)
+        self.assertIs(functions[0], pipeline._bwt_task)
+        self.assertIs(functions[1], pipeline._ibwt_task)
+        for function in functions:
+            with self.subTest(function=function.__name__):
+                self.assertIsNone(function.__closure__)
+                self.assertIsNone(function.__defaults__)
 
 
 class TestResourceLimits(LightScryptMixin, unittest.TestCase):
@@ -546,6 +626,84 @@ class TestSecretsInErrors(LightScryptMixin, unittest.TestCase):
                         self.assertNotIn(secret, surface)
             else:
                 self.fail("expected an exception")
+
+
+class TestSecretsInOutput(LightScryptMixin, unittest.TestCase):
+    """Password and keys never reach stdout, stderr or the logging module."""
+
+    PASSWORD = "SuperSecretPasswordXYZ123!"
+
+    @staticmethod
+    @contextlib.contextmanager
+    def captured():
+        """Collect stdout, stderr and every log record from DEBUG upwards."""
+        buffer = io.StringIO()
+        handler = logging.StreamHandler(buffer)
+        root = logging.getLogger()
+        level, disabled = root.level, logging.root.manager.disable
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        logging.disable(logging.NOTSET)
+        try:
+            with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+                yield buffer
+        finally:
+            logging.disable(disabled)
+            root.setLevel(level)
+            root.removeHandler(handler)
+
+    def assert_no_secrets(self, text):
+        master = secure_keys.derive_master_key(self.PASSWORD, NONCE)
+        keys = secure_keys.derive_keys(self.PASSWORD, NONCE)
+        forbidden = [self.PASSWORD]
+        for secret in (master, keys.enc, keys.mac):
+            forbidden += [secret.hex(), repr(secret)]
+        for secret in forbidden:
+            self.assertNotIn(secret, text)
+
+    def test_capture_sees_every_channel(self):
+        # Positive control: without it the other tests could pass for nothing.
+        with self.captured() as buffer:
+            print("su-stdout")
+            print("su-stderr", file=sys.stderr)
+            logging.getLogger("un.modulo").debug("nel-log")
+        for text in ("su-stdout", "su-stderr", "nel-log"):
+            with self.subTest(channel=text):
+                self.assertIn(text, buffer.getvalue())
+
+    def test_successful_round_trip_reveals_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            plain, packed, restored = (
+                os.path.join(directory, name) for name in ("plain", "packed", "restored")
+            )
+            with open(plain, "wb") as handle:
+                handle.write(b"dati riservati " * 30)
+            with mock.patch.object(
+                secure_keys, "generate_nonce", return_value=NONCE
+            ), self.captured() as buffer:
+                sbwt_compress.compress_file(plain, packed, self.PASSWORD)
+                decompression.decompress_file(packed, restored, self.PASSWORD)
+        self.assertIn("elapsed time of I-KDF", buffer.getvalue())
+        self.assert_no_secrets(buffer.getvalue())
+
+    def test_rejections_reveal_nothing(self):
+        blob = pipeline.compress_bytes(b"dati" * 30, self.PASSWORD, processes=1, nonce=NONCE)
+        tampered = blob[:-1] + bytes([blob[-1] ^ 1])
+        cases = (
+            ("tampered", cf.AuthenticationError, tampered, self.PASSWORD, None),
+            ("wrong password", cf.AuthenticationError, blob, self.PASSWORD + "-no", None),
+            ("output limit", cf.ContainerFormatError, blob, self.PASSWORD, 1),
+            ("truncated", cf.ContainerFormatError, blob[:50], self.PASSWORD, None),
+            ("bad password", ValueError, blob, self.PASSWORD + "\ud800", None),
+        )
+        for name, expected, data, password, limit in cases:
+            with self.subTest(name):
+                with self.captured() as buffer, self.assertRaises(expected) as caught:
+                    pipeline.decompress_bytes(
+                        data, password, processes=1, max_output_size=limit
+                    )
+                self.assertIs(type(caught.exception), expected)
+                self.assert_no_secrets(buffer.getvalue())
 
 
 class TestProductionParameters(unittest.TestCase):
