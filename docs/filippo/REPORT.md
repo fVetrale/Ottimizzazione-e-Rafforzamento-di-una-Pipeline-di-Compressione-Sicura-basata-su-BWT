@@ -641,3 +641,26 @@ Sulla dimensione siamo vicini a bzip2. Sui tempi restiamo circa 10 volte più le
 bzip2 è C puro, mentre noi siamo in Python con librerie C. Inoltre facciamo lavoro che
 bzip2 non fa: ordinamento segreto, catena di hash della bMTF e controlli sui file
 manomessi.
+
+## Fase 5 e confronto finale
+
+*2 dicembre 2026*
+
+La fase 5 (hardening) è descritta in `docs/filippo/REPORT_FASE5.md`, con le misure in
+`docs/filippo/fase5-step5-benchmark.md`. Il confronto completo tra la pipeline originale e quella
+finale, su tutti e quattro i corpus e con lo stesso protocollo del 16/11, è in
+`docs/filippo/REPORT_FINALE.md` (risultati in `benchmarks/results/fase_5_finale`).
+
+Sui 17 file di testo, dalla fase 0 alla fase 5:
+
+| Misura | Fase 0 | Fase 5 | Variazione |
+|---|---|---|---|
+| Compressione (wall) | 15,91 s | 5,12 s | 3,1× più veloce |
+| Decompressione (wall) | 3,22 s | 5,06 s | +57% (−30% senza la KDF, lenta di proposito) |
+| Dimensione compressa | 1.743.298 B | 1.064.133 B | −39% |
+| Rapporto | 1,99 | 3,25 | |
+| File supportati (su 36) | 20 | 36 | |
+
+Rispetto alla fase 4 la compressione e la decompressione senza KDF sono più veloci (nuovi
+percorsi NumPy di sBWT e bMTF). Il costo della sicurezza è di circa 0,17 s per file e per
+direzione (scrypt) e di 32 byte per file (tag).

@@ -1,13 +1,13 @@
 # Fase 5 (hardening): prompt per l'implementazione
 
-Branch: `mattia-sicurezza`, dal commit `5b653f7`. Step 1 (Mattia) e step 2 (Sebastiano) completati e revisionati; step 3 (Filippo) completato; lo step 4 è di Sebastiano.
-Ogni report va nella cartella di chi esegue lo step (step 4: `docs/sebastiano/`).
+Branch: `mattia-sicurezza`, dal commit `5b653f7`. Step 1 (Mattia) e step 2 (Sebastiano) completati e revisionati; step 3 (Filippo) completato; step 4 (Sebastiano) completato e revisionato; step 5 (Filippo) completato il 02/12/2026.
+Ogni report va nella cartella di chi esegue lo step (step 4: `docs/sebastiano/`; step 5: `docs/filippo/`).
 
 ## Come usare questo file
 
 1. All'inizio di **ogni** sessione con l'agente, incolla la sezione **A (Contesto comune)**.
 2. Subito dopo incolla **un solo** prompt della sezione **B**, nell'ordine da 4 a 5.
-   Gli step 0 (Filippo), 1 (Mattia), 2 (Sebastiano) e 3 (Filippo) sono già completati.
+   Gli step 0 (Filippo), 1 (Mattia), 2 (Sebastiano), 3 (Filippo), 4 (Sebastiano) e 5 (Filippo) sono già completati: resta il controllo finale della sezione C.
 3. Passa al prompt successivo solo quando il **cancello** dello step è superato e hai fatto il commit.
 
 | Step | Cosa produce | Dipende da | La pipeline cambia? |
@@ -16,8 +16,8 @@ Ogni report va nella cartella di chi esegue lo step (step 4: `docs/sebastiano/`)
 | 1 | `secure_keys.py`: chiavi, permutazioni, tag (**già fatto** da Mattia) | 0 | no |
 | 2 | sBWT e bMTF che accettano permutazioni pronte (**già fatto** da Sebastiano) | 1 | no |
 | 3 | Formato v3, chiavi per blocco, Encrypt-then-MAC, limiti (**già fatto** da Filippo) | 2 | **sì** |
-| 4 | Suite di hardening e prova per mutazioni (**Sebastiano**) | 3 | solo se emergono difetti |
-| 5 | Benchmark (sulla macchina di Filippo), overhead, report finale | 4 | no |
+| 4 | Suite di hardening e prova per mutazioni (**già fatto** da Sebastiano) | 3 | no |
+| 5 | Benchmark (sulla macchina di Filippo), overhead, report finale (**già fatto** da Filippo) | 4 | no |
 
 ---
 
@@ -34,7 +34,7 @@ che ti do dopo questo contesto, e non anticipare quelli successivi.
 1. Leggi la Fase 5 in PIANO_IMPLEMENTATIVO.md e tutti i file citati nello step.
 2. Verifica che gli step precedenti ci siano davvero (codice, test e report).
 3. Esegui la suite: .venv/bin/python -m unittest discover -s tests
-   Al commit 5b653f7 i test erano 97; dopo lo step 3 sono 183, tutti superati.
+   Al commit 5b653f7 i test erano 97; dopo lo step 3 erano 183; dopo lo step 4 (con la revisione) sono 209, tutti superati.
 4. Se il codice contraddice queste istruzioni, fermati e segnalalo: non improvvisare.
 Se sei su Windows, esegui i comandi dentro WSL. pytest non è installato: usa unittest.
 
@@ -388,7 +388,7 @@ parametri scrypt non stanno nel file, e l'elenco dei test cambiati col motivo.
 - [ ] Suite completa superata
 ````
 
-## Step 4: suite di hardening
+## Step 4: suite di hardening (già completato)
 
 ````markdown
 # STEP 4: tests/test_hardening.py e prova per mutazioni
@@ -471,7 +471,7 @@ tabella mutazione -> test che la rileva; mutazioni inizialmente sopravvissute.
 - [ ] Suite eseguita 2 volte di seguito con lo stesso esito
 ````
 
-## Step 5: benchmark e report finale
+## Step 5: benchmark e report finale (già completato)
 
 ````markdown
 # STEP 5: misure, overhead e chiusura

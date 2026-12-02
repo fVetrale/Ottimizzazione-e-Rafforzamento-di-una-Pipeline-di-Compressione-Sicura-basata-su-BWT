@@ -208,7 +208,7 @@ Da discutere quando si arriva alla fase corrispondente. Ogni decisione presa si 
 | 1 | Libreria per il suffix array (divsufsort o libsais) | **decisa** |
 | 2 | Libreria Huffman o implementazione nostra | **decisa (17/11/2026): Implementazione nostra Canonical Huffman (lunghezze dei codici)** |
 | 3 | Struttura esatta dell'header | **decisa (23/11/2026): versione 2, 54 byte, tutto big endian, byte `coder` (1 = Huffman)** |
-| 5 | KDF e parametri | aperta |
-| 5 | Sorgente pseudocasuale per le permutazioni (SHAKE-256 o HMAC) | aperta |
-| 5 | Dimensione del nonce | aperta |
+| 5 | KDF e parametri | **decisa (30/11/2026): scrypt N=2^15, r=8, p=3, 32 byte, poi HKDF-SHA256 (`K_enc`, `K_mac`); parametri costanti legati alla versione 3** |
+| 5 | Sorgente pseudocasuale per le permutazioni (SHAKE-256 o HMAC) | **decisa (30/11/2026): SHAKE-256 della chiave di blocco (HMAC-SHA256 di `K_enc`, dominio, nonce, indice) + Fisher-Yates con rejection sampling** |
+| 5 | Dimensione del nonce | **decisa (30/11/2026): 16 byte da `secrets.token_bytes`, usato anche come salt** |
 | — | Implementazione: Python + librerie native, nessun modulo C nostro | **decisa (16/11/2026)** |
