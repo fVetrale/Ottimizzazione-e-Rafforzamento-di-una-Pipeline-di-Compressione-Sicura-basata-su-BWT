@@ -1,0 +1,145 @@
+\chapter{Algoritmi, Primitive e Librerie utilizzati}
+
+Questo capitolo presenta gli algoritmi di trasformazione e codifica, le primitive crittografiche
+standard introdotte nella Fase~5 e lo stack software adottato nel progetto, motivando le scelte
+progettuali rispetto alle alternative valutate.
+
+\section{Algoritmi di compressione e trasformazione}
+
+\subsection{Scrambled Burrows--Wheeler Transform e Suffix Array}
+
+La \emph{Burrows--Wheeler Transform} (BWT) riordina in modo reversibile i simboli di un blocco
+di lunghezza $n$ costruendo tutte le sue rotazioni cicliche, ordinandole lessicograficamente ed
+estraendo l'ultima colonna. Nella versione classica, la BWT raggruppa simboli uguali che
+occorrono in contesti simili, producendo lunghe sequenze locali di caratteri ripetuti.
+
+Nella variante \emph{Scrambled BWT} (sBWT)~\cite{zeng2018}, l'ordine lessicografico naturale
+dell'alfabeto viene sostituito da una permutazione segreta $\pi$ dipendente dalla chiave.
+Poiché i suffissi (o rotazioni) vengono ordinati secondo $\pi$, chi non conosce la permutazione
+non può ricostruire direttamente la prima colonna della matrice ordinata né applicare il
+mapping \emph{Last-to-First} (LF) per invertire la trasformata, mentre la località statistica
+dei contesti viene preservata.
+
+Dal punto di vista computazionale, il calcolo della BWT si riduce alla costruzione del
+\emph{Suffix Array} (SA), ovvero l'array delle posizioni iniziali dei suffissi ordinati. Nella
+versione precedente del progetto il suffix array veniva calcolato tramite l'algoritmo lineare
+DC3~\cite{karkkainen2006} implementato in Python puro. In questo lavoro, come descritto nel
+Capitolo~3, la costruzione del suffix array viene affidata alla libreria C
+\texttt{libdivsufsort}~\cite{mori_divsufsort}, basata su ordinamento indotto dei suffissi di
+tipo~B*, che opera in tempo $\mathcal{O}(n \log n)$ nel caso pessimo ma raggiunge in pratica
+prestazioni lineari e un'elevatissima località di cache.
+
+\subsection{Blocky Move-To-Front (bMTF)}
+
+La trasformata \emph{Move-To-Front} (MTF) mantiene un dizionario ordinato dei simboli
+dell'alfabeto: per ogni simbolo letto in ingresso, emette la sua posizione corrente (rango) nel
+dizionario e sposta il simbolo in testa. Applicata all'output della BWT, trasforma le sequenze
+locali di simboli ripetuti in una distribuzione fortemente concentrata sullo zero e sui ranghi
+piccoli.
+
+La variante \emph{Blocky MTF} (bMTF) suddivide il flusso in blocchi e reinizializza il
+dizionario all'inizio di ciascun blocco con una permutazione segreta dell'alfabeto. Nel nostro
+progetto la bMTF opera sempre sull'intero alfabeto dei byte $\{0,\dots,255\}$ e, a partire dalla
+Fase~5, ogni blocco riceve una permutazione crittograficamente indipendente derivata dalla
+chiave di blocco, eliminando la dipendenza a catena tra blocchi basata su MD5 presente nella
+versione ereditata.
+
+\subsection{Zero-Run-Length Encoding biiettivo}
+
+Dopo BWT e MTF, la quasi totalità delle ripetizioni è costituita da lunghe sequenze consecutive
+di zeri, mentre i ranghi non nulli raramente si ripetono in modo consecutivo. Applicare una RLE
+generica (coppie conteggio--valore su tutti i simboli) in formato testuale introduce overhead
+inutile e spezza i ranghi in singole cifre ASCII.
+
+Sul modello di \texttt{bzip2}~\cite{seward_bzip2}, abbiamo adottato lo \emph{Zero-Run-Length
+Encoding} (Zero-RLE) in base~2 biiettiva (1-based). Due simboli dedicati, $\text{RUNA} = 0$ e
+$\text{RUNB} = 1$, rappresentano esclusivamente le lunghezze delle sequenze di zeri: ogni
+sequenza di $N \ge 1$ zeri consecutivi viene decomposta in modo univoco come
+\begin{equation}
+  N = \sum_{i=0}^{k-1} a_i \, 2^i, \qquad a_i \in \{1, 2\},
+\end{equation}
+emettendo \texttt{RUNA} per $a_i = 1$ e \texttt{RUNB} per $a_i = 2$, con lunghezza codificata
+logaritmica $k = \lfloor \log_2(N + 1) \rfloor$. Tutti i ranghi MTF non nulli $v \ge 1$ vengono
+traslati di una posizione ($v \mapsto v + 1$), producendo un flusso compatto di simboli interi
+nell'intervallo $[0, 257]$ privo di separatori.
+
+\subsection{Codifica di Huffman canonica e codificatori scartati}
+
+Per lo stadio entropico finale è stata implementata una codifica di \emph{Huffman canonica}
+nativa sui simboli interi prodotti dalla Zero-RLE. In forma canonica, i codici sono determinati
+univocamente dalle sole lunghezze $L_s$ dei codici di ciascun simbolo $s$: ordinando i simboli
+per lunghezza crescente (e a parità di lunghezza per valore del simbolo), i codici si generano
+deterministicamente mediante la ricorrenza
+\begin{equation}
+  \text{code}_i = (\text{code}_{i-1} + 1) \ll (L_i - L_{i-1}).
+\end{equation}
+Ciò consente di serializzare nell'header del file soltanto le coppie compatte
+$(\text{simbolo}, \text{lunghezza})$ (3~byte per simbolo unico) senza trasmettere l'albero
+binario e senza ricorrere a \texttt{pickle}.
+
+La pipeline ereditata includeva altri due codificatori, valutati sperimentalmente nella Fase~3
+sulla baseline prima di definirne il destino:
+\begin{itemize}
+  \item \textbf{LZW:} abbandonato, poiché produce file sistematicamente più grandi di Huffman su
+        tutti i file di prova; BWT e MTF hanno infatti già rimosso le ripetizioni di sottostringhe
+        su cui si basa il dizionario LZW.
+  \item \textbf{Codifica aritmetica:} rimandata a futuri sviluppi, poiché offre un guadagno di
+        compressione marginale ($\approx 2\%$) al prezzo di una decompressione $8\text{--}10\times$
+        più lenta. Il contenitore binario riserva comunque un campo \texttt{coder} nell'header per
+        future estensioni.
+\end{itemize}
+
+\section{Primitive crittografiche standard (Fase 5)}
+
+Per sostituire le scelte ad hoc della versione originale con garanzie verificate, la Fase~5
+impiega esclusivamente primitive standard della libreria crittografica di Python (basate su
+OpenSSL):
+
+\begin{itemize}
+  \item \textbf{\texttt{scrypt} (RFC~7914~\cite{rfc7914}):} funzione di derivazione della chiave
+        (\emph{memory-hard KDF}) progettata per essere intenzionalmente onerosa sia in tempo sia
+        in memoria. Combinata con un \emph{nonce} casuale di 16~byte (usato come \emph{salt}),
+        rallenta gli attacchi offline a forza bruta sulla password e impedisce il riuso di tabelle
+        precalcolate.
+  \item \textbf{\texttt{HKDF-SHA256} (RFC~5869~\cite{rfc5869}):} derivazione gerarchica che, a
+        partire dalla chiave master prodotta da \texttt{scrypt}, ricava chiavi indipendenti con
+        separazione dei domini per trasformazione (\texttt{K\_enc}) e autenticazione
+        (\texttt{K\_mac}).
+  \item \textbf{\texttt{SHAKE-256} (FIPS~202~\cite{fips202}):} funzione estendibile di output
+        (XOF) della famiglia SHA-3, alimentata da una chiave specifica per blocco e dominio
+        (\texttt{sbwt} o \texttt{bmtf}) per generare un flusso di byte crittograficamente
+        pseudocasuali. Il flusso alimenta l'algoritmo di \emph{Fisher--Yates} con
+        \emph{rejection sampling}, scartando i valori che introdurrebbero bias di modulo e
+        garantendo permutazioni uniformi su $\{0,\dots,255\}$.
+  \item \textbf{\texttt{HMAC-SHA256} (RFC~2104~\cite{rfc2104}):} codice di autenticazione di
+        messaggio utilizzato in schema \emph{Encrypt-then-MAC} sull'intero contenitore (header e
+        nonce inclusi) e verificato a tempo costante tramite \texttt{hmac.compare\_digest} prima
+        di qualsiasi operazione di decodifica.
+\end{itemize}
+
+\section{Linguaggio e librerie software}
+
+Coerentemente con il principio di mantenere la base di codice in Python senza sviluppare moduli
+C proprietari, lo stack tecnologico impiegato comprende:
+
+\begin{itemize}
+  \item \textbf{Python 3} (sviluppato e testato su Python 3.12, 3.13 e 3.14): coordina la
+        pipeline, la validazione del formato e i test automatici (\texttt{unittest}).
+  \item \textbf{\texttt{pydivsufsort}:} binding Python della libreria C \texttt{libdivsufsort}
+        per il calcolo nativo del suffix array.
+  \item \textbf{\texttt{NumPy}:} impiegato per la mappatura vettoriale dei ranghi su array
+        \texttt{uint8}, per la costruzione della mappa LF e per il \emph{pointer jumping} della
+        BWT inversa.
+  \item \textbf{\texttt{Numba}:} compilatore JIT basato su LLVM utilizzato per accelerare il
+        ciclo sequenziale MTF, configurato con cache su disco e attivazione selettiva solo oltre
+        la soglia di 8~MiB di simboli.
+  \item \textbf{\texttt{multiprocessing} (modalità \texttt{spawn}):} parallelizzazione dei
+        blocchi sBWT su più core oltre la soglia di 4~MiB, evitando i deadlock introdotti da
+        \texttt{fork} in processi multi-thread con librerie native.
+  \item \textbf{Libreria standard crittografica (\texttt{hashlib}, \texttt{hmac},
+        \texttt{secrets}, \texttt{unicodedata}):} fornisce tutte le primitive della Fase~5 senza
+        dipendenze esterne aggiuntive.
+  \item \textbf{\texttt{bzip2 -9}:} compressore C di riferimento basato sulla medesima famiglia
+        di trasformazioni (BWT + MTF + Zero-RLE + Huffman), usato nei benchmark come termine di
+        paragone su dimensioni e tempi.
+\end{itemize}

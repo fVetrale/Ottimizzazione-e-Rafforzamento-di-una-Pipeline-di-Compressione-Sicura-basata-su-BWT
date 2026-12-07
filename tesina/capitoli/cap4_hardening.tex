@@ -1,0 +1,186 @@
+\chapter[Rafforzamento Crittografico (Fase 5)]{Rafforzamento Crittografico e Validazione Difensiva (Fase 5)}
+
+Alla fine della Fase~4 la pipeline era veloce, compatibile con tutti i file binari e priva di
+\texttt{pickle}, ma il livello di protezione conservava ancora le debolezze implementative della
+versione originaria. La Fase~5 ha sostituito integralmente le primitive improvvisate con una
+gerarchia crittografica standard e un formato autenticato.
+
+\section{Modello di attaccante e vulnerabilità eliminate}
+
+La progettazione della Fase~5 considera esplicitamente tre profili di attaccante:
+\begin{itemize}
+  \item \textbf{Lettore passivo:} ha accesso all'intero file compresso in chiaro (header,
+        \emph{nonce}, indici primari, tabella di Huffman e payload) senza conoscere la password.
+  \item \textbf{Attaccante attivo:} può alterare, troncare, estendere o ricombinare sezioni di
+        file diversi e sottoporre il risultato al decompressore della vittima.
+  \item \textbf{Attaccante offline:} possiede un file compresso e tenta di indovinare la
+        password tramite attacchi a forza bruta o a dizionario.
+\end{itemize}
+
+Restano dichiaratamente fuori dal modello la compromissione fisica o di memoria della macchina
+locale, gli attacchi per canali laterali (a eccezione del confronto a tempo costante del tag) e
+la cancellazione sicura delle chiavi dalla RAM, che l'interprete Python non garantisce.
+
+Le sei debolezze eliminate rispetto alla versione post-Fase~4 sono:
+\begin{enumerate}
+  \item uso di \emph{Mersenne Twister} (\texttt{random.seed}) per generare le permutazioni;
+  \item assenza di KDF lenta (la password veniva concatenata direttamente al nonce);
+  \item riuso della stessa permutazione sBWT su tutti i blocchi del file;
+  \item alfabeti bMTF generati tramite catena MD5 a partire da un vettore fisso;
+  \item assenza di autenticazione (un file alterato o una password errata producevano dati
+        corrotti senza sollevare errore);
+  \item limiti troppo permissivi sulle risorse (blocchi BWT accettati fino a 4~GiB, nessun
+        limite sull'output dei wrapper su file, esponendo a rischi di \emph{Denial of Service}).
+\end{enumerate}
+
+\section{Gerarchia delle chiavi e derivazione}
+
+Tutte le primitive sono isolate nel nuovo modulo \texttt{src/secure\_keys.py}, basato sulla
+sola libreria standard di Python. Per ogni compressione viene generato un \emph{nonce} casuale
+di 16~byte tramite \texttt{secrets.token\_bytes}, memorizzato in chiaro nell'header: in questo
+modo due compressioni dello stesso file con la stessa password producono sempre output distinti.
+
+La password viene normalizzata in forma Unicode~NFC (così rappresentazioni equivalenti dello
+stesso carattere accentato generano la stessa chiave) e combinata con il nonce tramite
+\texttt{scrypt} con parametri \texttt{N=2\textasciicircum 15}, \texttt{r=8}, \texttt{p=3}
+(chiave master da 32~byte). Sulla macchina di riferimento ogni derivazione costa volutamente
+circa \textbf{0,17~s} e \textbf{32~MiB} di memoria, limitando un attaccante offline a circa
+\textbf{6 tentativi/secondo per core}. I parametri di \texttt{scrypt} non sono letti dal file
+ma sono costanti legate alla versione~3 del formato, impedendo a un attaccante di alzarli per
+causare esaurimento di CPU/RAM prima della verifica del tag.
+
+Dalla chiave master, \texttt{HKDF-SHA256} ricava due chiavi indipendenti con separazione dei
+domini: \texttt{K\_enc} per le trasformate e \texttt{K\_mac} per l'autenticazione. Infine, da
+\texttt{K\_enc}, dal nonce, dall'indice del blocco e da un'etichetta di dominio (\texttt{sbwt}
+o \texttt{bmtf}) viene derivata tramite HMAC una chiave locale dedicata a ogni singolo blocco e
+stadio (Figura~\ref{fig:gerarchia-chiavi}).
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.65cm and 0.9cm,
+    box/.style={draw=black!75, rounded corners=3pt, fill=blue!5, align=center,
+                font=\small, inner sep=5pt, minimum width=3.1cm},
+    kdf/.style={draw=orange!80!black, rounded corners=3pt, fill=orange!10, align=center,
+                font=\small\bfseries, inner sep=5pt, minimum width=4.6cm},
+    outbox/.style={draw=teal!75!black, rounded corners=3pt, fill=teal!8, align=center,
+                   font=\small, inner sep=5pt, minimum width=3.5cm},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, black!75}
+  ]
+    \node[box] (pwd) {Password\\(Unicode NFC)};
+    \node[box, right=1.4cm of pwd] (nonce) {Nonce casuale\\(16 byte, in chiaro)};
+
+    \node[kdf, below=0.8cm of $(pwd)!0.5!(nonce)$] (scrypt)
+      {\texttt{scrypt} ($N=2^{15}, r=8, p=3$)\\{\footnotesize $\approx 0{,}17$ s, 32 MiB $\to$ Master Key (32 B)}};
+
+    \node[box, below left=0.85cm and 0.4cm of scrypt] (kenc)
+      {\texttt{K\_enc} (32 B)\\{\footnotesize HKDF, dominio \texttt{enc}}};
+    \node[box, below right=0.85cm and 0.4cm of scrypt] (kmac)
+      {\texttt{K\_mac} (32 B)\\{\footnotesize HKDF, dominio \texttt{mac}}};
+
+    \node[outbox, below left=0.95cm and -0.8cm of kenc] (sbwtk)
+      {Permutazione sBWT blocco $i$\\{\footnotesize HMAC(\texttt{sbwt}, nonce, $i$) $\to$ SHAKE-256}};
+    \node[outbox, right=0.35cm of sbwtk] (bmtfk)
+      {Alfabeto bMTF blocco $j$\\{\footnotesize HMAC(\texttt{bmtf}, nonce, $j$) $\to$ SHAKE-256}};
+    \node[outbox, right=0.35cm of bmtfk] (tag)
+      {Tag \texttt{HMAC-SHA256} (32 B)\\{\footnotesize copre intero contenitore}};
+
+    \draw[arr] (pwd.south) -- (scrypt.north west);
+    \draw[arr] (nonce.south) -- (scrypt.north east);
+    \draw[arr] (scrypt.south) -- (kenc.north);
+    \draw[arr] (scrypt.south) -- (kmac.north);
+    \draw[arr] (kenc.south) -- (sbwtk.north);
+    \draw[arr] (kenc.south) -- (bmtfk.north);
+    \draw[arr] (kmac.south) -- (tag.north);
+  \end{tikzpicture}%
+  }
+  \caption{Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5.}
+  \label{fig:gerarchia-chiavi}
+\end{figure}
+
+\section{Permutazioni indipendenti per blocco e impatto prestazionale}
+
+Ogni chiave di blocco alimenta \texttt{SHAKE-256}, il cui flusso di byte mescola l'alfabeto dei
+256 byte tramite \emph{Fisher--Yates} con \emph{rejection sampling}. Questa architettura
+garantisce tre proprietà verificate dai test:
+\begin{itemize}
+  \item \textbf{Indipendenza tra blocchi e stadi:} la catena MD5 e l'IV fisso della bMTF sono
+        rimossi; due blocchi di contenuto identico ricevono trasformazioni diverse, e sBWT e
+        bMTF dello stesso blocco usano permutazioni indipendenti.
+  \item \textbf{Isolamento nei processi paralleli:} le permutazioni vengono calcolate nel
+        processo padre; ai worker \texttt{spawn} vengono passati esclusivamente il blocco di
+        dati e la sua permutazione da 256 byte, mai la password né \texttt{K\_enc}/\texttt{K\_mac}.
+  \item \textbf{Guadagno prestazionale collaterale:} le nuove funzioni con permutazione
+        esplicita (\texttt{bwt\_bytes\_with\_order} e \texttt{encode\_blocks}) operano
+        direttamente su array \texttt{uint8} in NumPy, eliminando \texttt{customSort} e gli
+        hash MD5. Sui 25 file di riferimento, il solo stadio sBWT scende da \textbf{2,37~s}
+        (Fase~4) a \textbf{0,48~s} ($\approx 5\times$ più veloce), riducendo il lavoro interno
+        complessivo al netto della KDF.
+\end{itemize}
+
+\section{Formato autenticato v3 (\emph{Encrypt-then-MAC})}
+
+Il contenitore binario passa alla \textbf{versione~3} (Figura~\ref{fig:formato-v3}), rendendo
+obbligatorio il tag \texttt{HMAC-SHA256} da 32~byte in coda al file (dimensione minima di un
+file valido: 102~byte). Il tag autentica l'intero file che lo precede, inclusi header,
+\texttt{tag\_size} e nonce.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    seg/.style={draw=black!75, minimum height=1.05cm, align=center, font=\footnotesize,
+                inner sep=3pt},
+  ]
+    \node[seg, fill=blue!10, minimum width=2.2cm] (hdr) {\textbf{Header}\\54 B};
+    \node[seg, fill=blue!10, right=0pt of hdr, minimum width=1.6cm] (nc) {\textbf{Nonce}\\16 B};
+    \node[seg, fill=teal!10, right=0pt of nc, minimum width=2.0cm] (idx) {\textbf{Indici prim.}\\$4 \times k$ B};
+    \node[seg, fill=teal!10, right=0pt of idx, minimum width=2.2cm] (huf) {\textbf{Tab. Huffman}\\variabile};
+    \node[seg, fill=teal!10, right=0pt of huf, minimum width=2.2cm] (pay) {\textbf{Payload}\\variabile};
+    \node[seg, fill=orange!20, right=0pt of pay, minimum width=2.1cm] (tag) {\textbf{HMAC-SHA256}\\32 B};
+
+    \draw[decorate, decoration={brace, amplitude=6pt, mirror}, thick, orange!80!black]
+      ($(hdr.south west)+(0,-0.15)$) -- ($(pay.south east)+(0,-0.15)$)
+      node[midway, below=6pt, font=\footnotesize\bfseries, text=orange!80!black]
+      {Sezione autenticata dal tag HMAC-SHA256 (verificata prima del parsing)};
+  \end{tikzpicture}%
+  }
+  \caption{Layout binario del contenitore autenticato v3 (\emph{Encrypt-then-MAC}).}
+  \label{fig:formato-v3}
+\end{figure}
+
+In decompressione l'ordine delle operazioni è tassativo (\emph{verify-first}):
+\begin{enumerate}
+  \item \texttt{read\_prelude} controlla esclusivamente tipo, lunghezza minima ($\ge 102$~B),
+        \texttt{magic}, versione (\texttt{3}) e \texttt{tag\_size} (\texttt{32}); le versioni precedenti
+        (\texttt{v1}/\texttt{v2}) sono rifiutate per impedire attacchi di \emph{downgrade}.
+  \item Si derivano le chiavi con \texttt{scrypt} + \texttt{HKDF} e si verifica il tag
+        \texttt{HMAC-SHA256} a tempo costante.
+  \item In caso di fallimento viene sollevata la stessa eccezione
+        \texttt{AuthenticationError} con messaggio identico sia per password errata sia per
+        file manomesso, evitando di offrire oracoli all'attaccante.
+  \item Solo a tag valido si procede al \texttt{parse} completo del contenitore e alla
+        decompressione.
+\end{enumerate}
+
+\section{Validazione difensiva post-tag contro file ostili}
+
+L'HMAC ferma qualsiasi attaccante privo della chiave, ma non impedisce a chi conosce la
+password di costruire un file valido sul piano crittografico e ostile sul piano strutturale.
+Per questo tutti i controlli difensivi sui decoder restano attivi anche dopo la verifica del
+tag e prima di allocare strutture pesanti:
+\begin{itemize}
+  \item \textbf{Completezza dell'albero di Huffman (condizione di Kraft):} una tabella valida
+        deve soddisfare esattamente $\sum_s 2^{-L_s} = 1$ (nessun codice sovrapposto o
+        incompleto), con lunghezze in $[1, 64]$ e assenza di bit di padding non nulli o byte in
+        eccesso.
+  \item \textbf{Protezione da \emph{decompression bomb} in Zero-RLE:} la lunghezza di ogni run
+        di zeri viene controllata rispetto alla dimensione originale dichiarata \emph{prima}
+        dell'allocazione (impedendo che una sequenza malevola di 60 simboli \texttt{RUNB}
+        richieda $\approx 2^{61}$ zeri).
+  \item \textbf{Tetti rigidi sulle risorse:} blocchi sBWT limitati a \textbf{16~MiB} (contro i
+        precedenti 4~GiB), blocchi bMTF confinati in \textbf{[10~KiB, 8~MiB]}, dimensione di
+        uscita dei wrapper su file limitata a \textbf{1~GiB} di default (configurabile) e
+        controllo preventivo dei ranghi MTF in $[0, 255]$ prima di qualunque kernel Numba.
+\end{itemize}

@@ -1,0 +1,176 @@
+\documentclass[11pt,a4paper,oneside]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.8cm]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,decorations.pathreplacing}
+\usepackage[hidelinks]{hyperref}
+
+% Stile intestazioni (come Tesina_Compression.pdf)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape\leftmark}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{%
+  \fancyhf{}
+  \fancyfoot[C]{\small\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% Stile codice Python
+\definecolor{codebg}{RGB}{248,250,252}
+\definecolor{codeframe}{RGB}{226,232,240}
+\definecolor{codekw}{RGB}{37,99,235}
+\definecolor{codecmt}{RGB}{100,116,139}
+\definecolor{codestr}{RGB}{16,185,129}
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecmt}\itshape,
+  stringstyle=\color{codestr},
+  showstringspaces=false,
+  breaklines=true,
+  columns=flexible,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+}
+
+\setlength{\parskip}{0.35em}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+
+% ===========================================================================
+% FRONTESPIZIO (stile UNISA)
+% ===========================================================================
+\pagenumbering{roman}
+\begin{titlepage}
+  \centering
+  \vspace*{0.5cm}
+
+  \includegraphics[width=3.2cm]{immagini/logo_unisa.png}\\[0.8cm]
+
+  {\Large Università degli Studi di Salerno}\\[0.3cm]
+  {\large Dipartimento di Informatica}\\[0.6cm]
+
+  \rule{\textwidth}{0.5pt}\\[1.2cm]
+
+  {\large Corso di Laurea Magistrale in Informatica}\\[0.2cm]
+  {\large Corso di Compressione Dati}\\[2.2cm]
+
+  {\LARGE\bfseries Ottimizzazione e Rafforzamento di una Pipeline\\[0.3cm]
+  di Compressione Sicura basata sulla\\[0.3cm]
+  Burrows--Wheeler Transform\par}
+
+  \vfill
+
+  \noindent
+  \begin{minipage}[t]{0.55\textwidth}
+    \raggedright
+    \textbf{Studenti}\\
+    Sebastiano Caliendo -- \texttt{NF22500125}\\
+    Mattia Gallucci -- \texttt{NF22500127}\\
+    Filippo Vetrale -- \texttt{NF22500049}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.35\textwidth}
+    \raggedleft
+    \textbf{Docente}\\
+    Prof. Bruno Carpentieri
+  \end{minipage}
+
+  \vspace{1.2cm}
+  \rule{\textwidth}{0.5pt}\\[0.4cm]
+  {\normalsize Anno Accademico 2026/2027}
+\end{titlepage}
+
+\pagenumbering{arabic}
+
+% ===========================================================================
+% INDICE
+% ===========================================================================
+\tableofcontents
+\clearpage
+
+% ===========================================================================
+% ABSTRACT
+% ===========================================================================
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Il presente lavoro affronta l'ottimizzazione prestazionale, la ristrutturazione architetturale
+e il rafforzamento crittografico di una pipeline di compressione sicura senza perdita basata
+sulla \emph{Scrambled Burrows--Wheeler Transform} (sBWT) e sulla \emph{Blocky Move-To-Front}
+(bMTF). La versione di partenza ereditata da lavori precedenti risultava affetta da quattro
+categorie di criticità: lentezza elevata dovuta al calcolo del suffix array (DC3) in Python
+puro, scarsa efficienza di compressione causata da una rappresentazione testuale della RLE
+(+78\% di dimensione rispetto a \texttt{bzip2 -9}), fragilità strutturale legata alla lettura
+UTF-8 (incompatibile con i file binari), a nove file intermedi in chiaro su disco e alla
+serializzazione tramite \texttt{pickle}, e una sicurezza solo apparente fondata su
+\emph{Mersenne Twister}, assenza di derivazione della chiave, concatenazione MD5 e mancanza di
+controlli di integrità.
+
+Il progetto è stato organizzato in cinque fasi misurate con protocollo ripetibile su quattro
+corpus standard (Canterbury, Calgary, \emph{large} e Silesia). Dal punto di vista prestazionale
+e del formato, abbiamo introdotto il calcolo nativo del suffix array tramite \texttt{divsufsort}
+preservando l'ordine segreto mediante rinomina preventiva dei simboli, riscritto gli stadi
+post-BWT con Zero-RLE biiettivo e codifica di Huffman canonica su simboli interi, unificato la
+pipeline in memoria su byte con indice primario e contenitore binario validato, e accelerato la
+decompressione tramite tabella di lookup, \emph{pointer jumping} vettoriale in NumPy e MTF
+inversa su \texttt{bytearray}. Dal punto di vista della sicurezza, abbiamo sostituito le
+primitive improvvisate con una gerarchia crittografica standard (\texttt{scrypt},
+\texttt{HKDF-SHA256}, permutazioni indipendenti per blocco tramite \texttt{SHAKE-256} e
+Fisher--Yates senza bias) e un contenitore autenticato (\emph{Encrypt-then-MAC} con
+\texttt{HMAC-SHA256} verificato prima di qualunque decodifica), affiancato da limiti difensivi
+sulle risorse.
+
+I risultati sperimentali mostrano, sui 17 file di testo di riferimento, una compressione
+$3{,}1\times$ più veloce ($3{,}6\times$ sui 20 file supportati all'inizio; $7\text{--}13\times$
+nel lavoro interno al netto della KDF), una riduzione del 39\% della dimensione compressa
+(47\% sui 20 file, portando lo scarto da \texttt{bzip2 -9} da +78\%/+97\% a +9,0\%/+4,8\%) e
+l'estensione della copertura da 20 a 36 file su 36, binari e Silesia compresi. La correttezza e
+la robustezza sono verificate da 209 test automatici e da prove per mutazioni sui moduli di
+sicurezza. Vengono infine discussi in modo esplicito i limiti residui dello schema e gli
+sviluppi futuri.
+
+\clearpage
+
+% ===========================================================================
+% CAPITOLI
+% ===========================================================================
+\input{capitoli/cap1_introduzione}
+\input{capitoli/cap2_algoritmi_librerie}
+\input{capitoli/cap3_ottimizzazione}
+\input{capitoli/cap4_hardening}
+\input{capitoli/cap5_risultati}
+\input{capitoli/cap6_conclusioni}
+
+% ===========================================================================
+% BIBLIOGRAFIA
+% ===========================================================================
+\input{capitoli/bibliografia}
+
+\end{document}

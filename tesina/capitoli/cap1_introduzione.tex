@@ -1,0 +1,104 @@
+\chapter{Introduzione}
+
+\section{Contesto e criticità della pipeline ereditata}
+
+La compressione sicura basata sulla \emph{Burrows--Wheeler Transform} (BWT), introdotta da
+Zeng et~al.~\cite{zeng2018}, combina le proprietà di raggruppamento statistico della BWT con un
+livello di offuscamento dipendente da chiave. Nello schema di riferimento, il testo in ingresso
+attraversa quattro stadi: la \emph{Scrambled BWT} (sBWT), in cui l'ordinamento dei suffissi
+avviene rispetto a un ordine segreto dei simboli; la \emph{Blocky Move-To-Front} (bMTF), che
+applica la trasformata MTF per blocchi con dizionari segreti; la \emph{Run-Length Encoding}
+(RLE) e una codifica entropica finale (Huffman, codifica aritmetica o LZW).
+
+Il presente lavoro parte dall'implementazione sviluppata nel progetto precedente di Sasso e
+Giella~\cite{sassogiella2026}, che aveva migliorato la complessità asintotica della sBWT
+sostituendo l'ordinamento $\mathcal{O}(n \log^2 n)$ con l'algoritmo lineare DC3 e introducendo
+il parallelismo tramite \texttt{multiprocessing} e MPI. Una misurazione sistematica della
+versione ereditata (\emph{Fase~0}) e l'analisi del codice sorgente hanno tuttavia evidenziato
+quattro classi di problemi strutturali che ne compromettevano l'utilizzabilità pratica e la
+sicurezza reale:
+
+\begin{itemize}
+  \item \textbf{Collo di bottiglia computazionale in Python puro:} sebbene DC3 abbia complessità
+        lineare $\mathcal{O}(n)$, la sua implementazione in Python puro (\texttt{src/sbwt/suffix.py})
+        assorbiva da sola oltre il 90\% del tempo di compressione e un'enorme quantità di
+        memoria, poiché ogni intero del suffix array veniva gestito come oggetto Python.
+  \item \textbf{Compressione inefficiente:} lo stadio RLE convertiva i ranghi interi prodotti
+        dalla bMTF in stringhe di testo separate da virgole e trattini (es.~\texttt{"12-0,3,4-0,"}).
+        Il codificatore di Huffman operava quindi sulle singole cifre ASCII e sui delimitatori
+        anziché sui simboli interi, producendo file del 78\% più grandi rispetto a
+        \texttt{bzip2 -9} sui testi di riferimento (+97\% includendo il corpus \emph{large}).
+  \item \textbf{Fragilità del formato e incompatibilità con i file binari:} l'input veniva
+        letto come testo UTF-8 con l'aggiunta di un carattere sentinella (\verb|\003|), causando
+        il fallimento immediato su qualunque file binario o non UTF-8 (solo 20 file supportati su
+        36 nei corpus standard). Inoltre la pipeline scriveva fino a nove file intermedi con i
+        dati in chiaro su disco e serializzava metadati e albero di Huffman mediante
+        \texttt{pickle}, esponendo la decompressione all'esecuzione di codice arbitrario in caso
+        di file manipolato.
+  \item \textbf{Sicurezza solo apparente:} le permutazioni segrete erano generate con il
+        generatore non crittografico \emph{Mersenne Twister} (\texttt{random.seed}), mancava una
+        funzione di derivazione della chiave (\emph{KDF}), tutti i blocchi della sBWT riusavano
+        la stessa permutazione, la bMTF concatenava i blocchi con MD5 a partire da un vettore di
+        inizializzazione fisso, mancava qualsiasi controllo di integrità e il decoder non
+        imponeva limiti adeguati alle risorse (accettando blocchi fino a 4~GiB).
+\end{itemize}
+
+\section{Principi guida e piano di intervento}
+
+Per affrontare in modo disciplinato tali criticità, il lavoro è stato organizzato in cinque fasi
+sequenziali, guidate da cinque principi condivisi:
+
+\begin{enumerate}
+  \item \textbf{Restare in Python con librerie native:} le operazioni computazionalmente
+        intensive vengono delegate a librerie C consolidate (\texttt{pydivsufsort},
+        \texttt{NumPy}) o a compilazione JIT mirata (\texttt{Numba}), senza scrivere estensioni
+        C ad hoc.
+  \item \textbf{Misurare prima di ottimizzare:} ogni fase è preceduta e seguita da benchmark
+        ripetibili sulla stessa macchina e sugli stessi corpus standard, confrontati contro la
+        baseline di Fase~0 e contro \texttt{bzip2 -9}.
+  \item \textbf{Verificare la reversibilità a ogni passo:} finché il formato non cambia,
+        l'output deve coincidere simbolo per simbolo con l'originale; dopo il cambio di formato,
+        ogni prova verifica il \emph{round-trip} bit per bit e l'assenza di file intermedi.
+  \item \textbf{Usare solo primitive crittografiche standard:} l'obiettivo dell'hardening è
+        eliminare le debolezze implementative mediante standard consolidati (\texttt{scrypt},
+        \texttt{HKDF}, \texttt{SHAKE-256}, \texttt{HMAC-SHA256}), dichiarando esplicitamente i
+        limiti teorici residui dello schema.
+  \item \textbf{Preservare lo schema di fondo:} l'architettura rimane quella a quattro stadi
+        (sBWT, bMTF, RLE e codifica entropica); cambia il modo in cui viene implementata,
+        incapsulata e protetta.
+\end{enumerate}
+
+In sintesi, le cinque fasi realizzate sono:
+\begin{itemize}
+  \item \textbf{Fase 1 (Suffix array nativo):} integrazione di \texttt{divsufsort} preservando
+        l'ordine segreto tramite rinomina preventiva dei ranghi.
+  \item \textbf{Fase 2 (Stadi post-BWT su simboli interi):} riscrittura di MTF su array
+        contigui, Zero-RLE biiettivo in stile \texttt{bzip2} e Huffman canonico nativo.
+  \item \textbf{Fase 3 (Pipeline a byte e formato binario):} elaborazione interamente in memoria
+        su byte, eliminazione della sentinella e dei file intermedi, contenitore binario validato
+        e gestione delle sfide operative (\texttt{spawn}, blocchi da 900~KiB, soglia Numba).
+  \item \textbf{Fase 4 (Decompressione veloce):} decodifica Huffman a tabella di lookup, BWT
+        inversa con \emph{pointer jumping} vettoriale e MTF inversa su \texttt{bytearray}.
+  \item \textbf{Fase 5 (Hardening crittografico):} gerarchia di chiavi \texttt{scrypt + HKDF},
+        permutazioni indipendenti per blocco e dominio tramite \texttt{SHAKE-256}, formato
+        autenticato v3 (\emph{Encrypt-then-MAC}) e validazione difensiva contro file ostili.
+\end{itemize}
+
+\section{Struttura della tesina}
+
+La tesina è organizzata come segue:
+\begin{itemize}
+  \item il \textbf{Capitolo~1} introduce le criticità della pipeline ereditata e i principi
+        metodologici del progetto;
+  \item il \textbf{Capitolo~2} descrive gli algoritmi di compressione, le primitive
+        crittografiche standard e le librerie software adottate;
+  \item il \textbf{Capitolo~3} analizza in dettaglio le ottimizzazioni architetturali e
+        prestazionali delle Fasi~1--4;
+  \item il \textbf{Capitolo~4} illustra il modello di minaccia, la gerarchia delle chiavi, il
+        formato autenticato v3 e la validazione difensiva della Fase~5;
+  \item il \textbf{Capitolo~5} presenta il protocollo sperimentale, la suite di verifica
+        (incluso il \emph{mutation testing}) e i risultati comparativi rispetto alla Fase~0 e a
+        \texttt{bzip2 -9};
+  \item il \textbf{Capitolo~6} riassume i risultati raggiunti, discute con trasparenza le
+        limitazioni dichiarate e delinea gli sviluppi futuri.
+\end{itemize}

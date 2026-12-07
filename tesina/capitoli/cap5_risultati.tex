@@ -1,0 +1,187 @@
+\chapter{Verifica, Testing e Risultati Sperimentali}
+
+Questo capitolo descrive l'ambiente di prova, la metodologia di benchmark, la strategia di
+verifica automatica (incluso il \emph{mutation testing}) e il confronto quantitativo completo
+tra la baseline di Fase~0, la pipeline finale di Fase~5 e \texttt{bzip2 -9}.
+
+\section{Ambiente di esecuzione, dataset e protocollo di misura}
+
+Tutte le misure ufficiali di confronto inizio--fine sono state raccolte sulla stessa macchina e
+con lo stesso protocollo automatizzato tramite \texttt{benchmarks/run\_baseline.py}:
+\begin{itemize}
+  \item \textbf{Macchina di riferimento:} AMD Ryzen AI 5 PRO 340 (12 core logici), 27,1~GB di
+        RAM, Linux 6.17 (Ubuntu), Python 3.13.13, NumPy 2.3.5, Numba 0.68.1, OpenSSL 3.5.6.
+  \item \textbf{Corpus (36 file, 81,2~MB totali):} Canterbury e Calgary (25 file: 17 testi + 8
+        binari), \emph{large} (3 file: \texttt{world192.txt}, \texttt{bible.txt},
+        \texttt{E.coli}) e 8 file del corpus Silesia~\cite{corpora} (\texttt{xml.tar},
+        \texttt{ooffice}, \texttt{reymont.pdf}, \texttt{sao}, \texttt{x-ray}, \texttt{mr},
+        \texttt{osdb}, \texttt{dickens}; restano esclusi 4 dei 12 file di Silesia).
+  \item \textbf{Protocollo:} per ciascun file si eseguono 3 ripetizioni misurate precedute da 1
+        di riscaldamento in processi separati; si riporta la mediana per file e quindi la somma
+        sul sottoinsieme di riferimento. Ogni esecuzione contrassegnata \texttt{ok} verifica
+        automaticamente l'uguaglianza bit per bit con l'originale e l'assenza di file intermedi
+        nella cartella di output.
+  \item \textbf{Margine di variabilità dichiarato:} \texttt{bzip2 -9}, il cui codice non è mai
+        cambiato, risulta più veloce del 7--11\% tra la sessione del 16/11 e quella del 02/12.
+        Variazioni di tempo inferiori al 10--15\% non vanno quindi interpretate come effetti del
+        codice, mentre i miglioramenti principali del progetto sono di gran lunga superiori a
+        tale margine. La dimensione compressa non dipende dallo stato della macchina.
+\end{itemize}
+
+\section{Strategia di verifica e \emph{mutation testing}}
+
+Parallelamente allo sviluppo è stata costruita una suite di test automatici (\texttt{unittest})
+cresciuta da \textbf{0 test} (Fase~0) a \textbf{97 test} (fine Fase~4) fino a \textbf{209 test}
+(fine Fase~5), tutti superati su Linux/Python~3.13 (e verificati fino a 202 test su
+macOS/Python~3.14 e sul modulo chiavi su WSL2/Python~3.12). La suite copre:
+\begin{itemize}
+  \item \emph{round-trip} bit per bit su casi limite, binari, file vuoti e multi-blocco in serie
+        e in parallelo;
+  \item vettori standard RFC~7914 (\texttt{scrypt}), RFC~5869 (\texttt{HKDF}), uniformità
+        statistica delle permutazioni \texttt{SHAKE-256} ed equivalenza Unicode NFC/NFD;
+  \item \textbf{manomissione esaustiva (\texttt{TestTampering}):} alterazione di ogni singolo
+        byte con \texttt{xor 0xFF} e \texttt{xor 0x01}, 300 corruzioni multi-byte, tutti i
+        troncamenti/estensioni e scambi di \emph{nonce}, tag e payload tra file diversi:
+        \textbf{100\%} delle alterazioni respinto prima di decodificare il payload
+        (\texttt{read\_prelude} + \texttt{HMAC-SHA256}); in Fase~3 sul formato \texttt{v2} privo
+        di tag, i soli controlli strutturali respingevano già l'\textbf{81\%} (448/553 byte);
+  \item \textbf{file ostili ri-firmati:} contenitori validamente firmati con la chiave corretta
+        contenenti payload \texttt{pickle} malevoli, bombe Zero-RLE (\texttt{[RUNB]*60}) e
+        dimensioni fuori limite, tutti respinti prima degli stadi pesanti senza eseguire codice;
+  \item isolamento dei segreti dai processi worker, dagli errori e da \texttt{stdout}/\texttt{stderr},
+        nonché verifica tramite mock dell'assenza di chiamate a \texttt{random.seed} e MD5.
+\end{itemize}
+
+Per misurare l'effettiva capacità di rilevamento della suite, sono state eseguite prove per
+mutazioni (\emph{mutation testing}) iniettando difetti mirati nel codice della Fase~5: sono
+state rilevate \textbf{116 mutazioni su 118} (37/39 nello step~1, 29/29 nello step~2, 34/34
+nello step~3, 16/16 nello step~4, dove le 2 superstiti dello step~1 sono semanticamente
+equivalenti). Restano dichiarate due mutazioni teoriche non ancora coperte da test dedicati:
+un allentamento del limite Zero-RLE a 16~MiB e una lettura dei metadati tramite \texttt{pickle}.
+
+\section{Analisi dei risultati sperimentali}
+
+Poiché la pipeline originale supportava soltanto 20 dei 36 file (17 testi di Canterbury/Calgary
+più i 3 file di \emph{large}), il confronto diretto tra Fase~0 e Fase~5 viene riportato su
+entrambi i sottoinsiemi, affiancato al risultato complessivo sui 36 file.
+
+\begin{table}[H]
+  \centering
+  \caption{Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di
+           testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB).}
+  \label{tab:confronto-globale}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    \textbf{Misura} & \textbf{Fase 0 (17)} & \textbf{Fase 5 (17)} & \textbf{Fase 0 (20)} & \textbf{Fase 5 (20)} \\
+    \midrule
+    Compressione, wall (s) & 15,91 & \textbf{5,12} ($3{,}1\times$) & 31,96 & \textbf{8,98} ($3{,}6\times$) \\
+    Compressione, interno senza KDF (s) & 14,21 & \textbf{1,10} ($13{,}0\times$) & 29,98 & \textbf{4,25} ($7{,}1\times$) \\
+    Decompressione, wall (s) & 3,22 & 5,06 ($+57\%$) & 8,92 & 9,32 ($+4{,}5\%$) \\
+    Decompressione, wall senza KDF (s) & 3,22 & \textbf{2,26} ($-30\%$) & 8,92 & \textbf{6,03} ($-32\%$) \\
+    Dimensione compressa (B) & 1.743.298 & \textbf{1.064.133} ($-39\%$) & 7.032.653 & \textbf{3.732.589} ($-47\%$) \\
+    Rapporto di compressione & 1,99 & \textbf{3,25} & 2,08 & \textbf{3,92} \\
+    Scarto dimensione da \texttt{bzip2 -9} & $+78{,}5\%$ & \textbf{$+9{,}0\%$} & $+97{,}4\%$ & \textbf{$+4{,}8\%$} \\
+    Picco massimo RSS comp. (MB) & 156 & \textbf{68} ($-56\%$) & 160 & \textbf{130} ($-19\%$) \\
+    Picco massimo RSS decomp. (MB) & 64 & 67 ($+5\%$) & 145 & \textbf{130} ($-11\%$) \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Dimensione compressa ed efficienza rispetto a \texttt{bzip2 -9}}
+
+Il passaggio dalla RLE testuale alla combinazione Zero-RLE + Huffman canonico su simboli interi
+produce il guadagno più netto in termini di spazio: $-39{,}0\%$ sui 17 testi e $-46{,}9\%$ sui
+20 file (Figura~\ref{fig:dimensione}). Lo scarto rispetto a \texttt{bzip2 -9} si riduce da
+$+78{,}5\%$ a $+9{,}0\%$ sui 17 testi e da $+97{,}4\%$ a $+4{,}8\%$ sui 20 file; su
+\texttt{E.coli} la pipeline raggiunge addirittura 2,12~bpb contro 2,16~bpb di \texttt{bzip2 -9}.
+Il tag \texttt{HMAC-SHA256} della Fase~5 aggiunge solo 32~byte per file (0,051\% del compresso
+sui 25 file di Canterbury e Calgary).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{immagini/01_dimensione_compressa.png}
+  \caption{Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file
+           rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt{bzip2 -9}.}
+  \label{fig:dimensione}
+\end{figure}
+
+\subsection{Tempi di esecuzione, costo della KDF e breakdown per stadio}
+
+La Figura~\ref{fig:tempi} mostra i tempi \emph{wall} separando il lavoro della pipeline dal
+costo fisso voluto di \texttt{scrypt} ($\approx 0{,}17\text{ s}$ per file e direzione). In
+compressione la pipeline finale è $3{,}1\times$ più veloce sui 17 testi e $3{,}6\times$ sui 20
+file nonostante la KDF. In decompressione il tempo totale aumenta sui 17 file piccoli perché il
+costo fisso di \texttt{scrypt} (2,80~s complessivi) domina sui file di pochi kilobyte, mentre
+sui 20 file risulta quasi pari ($+4{,}5\%$) e su \texttt{E.coli} (4,6~MB) scende da 2,77~s a
+2,19~s; al netto della KDF, la decompressione è più veloce del 30--32\% in tempo \emph{wall} e
+del 43--57\% nel lavoro interno.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{immagini/02_tempi_compressione_decompressione.png}
+  \caption{Tempi \emph{wall} di compressione e decompressione con separazione del costo voluto
+           della KDF \texttt{scrypt}.}
+  \label{fig:tempi}
+\end{figure}
+
+La Figura~\ref{fig:breakdown} evidenzia il cambiamento radicale nella distribuzione del tempo
+interno sui 17 file di testo: la sBWT crolla da \textbf{12,98~s} a \textbf{0,31~s} ($41\times$
+più veloce), mentre in decompressione \texttt{I-BWT} scende da 0,66~s a 0,11~s ($6\times$),
+\texttt{I-BMTF} da 0,39~s a 0,18~s e \texttt{I-PC} da 1,14~s a 0,48~s. Il costo del MAC è
+trascurabile ($< 1\text{ ms}$ per file).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{immagini/03_breakdown_stadi_17_testi.png}
+  \caption{Distribuzione del tempo interno per singolo stadio sui 17 file di testo.}
+  \label{fig:breakdown}
+\end{figure}
+
+\subsection{Copertura universale, memoria e confronto sui nuovi file}
+
+Come illustrato in Figura~\ref{fig:copertura-memoria}, la copertura passa da \textbf{20/36} a
+\textbf{36/36 file} (81.211.440~B compressi in 28.404.307~B, rapporto 2,859 contro 3,180 di
+\texttt{bzip2 -9}, in 34,80~s di compressione e 34,26~s di decompressione), gestendo senza
+errori tutti gli 8 binari di Canterbury/Calgary e gli 8 file Silesia presenti
+(Tabella~\ref{tab:silesia}). Il picco massimo di memoria RSS in compressione si riduce da
+156~MB a 68~MB sui 17 testi ($-56\%$) e da 160~MB a 130~MB sui 20 file; il lieve incremento
+in decompressione sui 17 file piccoli ($64 \to 67\text{ MB}$) è dovuto ai 32~MiB fissi
+allocati da \texttt{scrypt}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{immagini/04_copertura_e_memoria.png}
+  \caption{Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e
+           Fase~5.}
+  \label{fig:copertura-memoria}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non
+           supportati in Fase~0.}
+  \label{tab:silesia}
+  \small
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \textbf{File (Silesia)} & \textbf{Originale (B)} & \textbf{Fase 5 (B)} & \textbf{\texttt{bzip2 -9} (B)} & \textbf{Comp. (s)} & \textbf{Decomp. (s)} \\
+    \midrule
+    \texttt{xml.tar}     &  5.345.280 &   501.652 &   441.186 & 1,32 & 1,17 \\
+    \texttt{ooffice}     &  6.152.192 & 3.091.866 & 2.862.526 & 2,45 & 2,59 \\
+    \texttt{reymont.pdf} &  6.627.202 & 1.384.111 & 1.246.230 & 1,91 & 2,06 \\
+    \texttt{sao}         &  7.251.944 & 5.333.469 & 4.940.524 & 4,05 & 3,03 \\
+    \texttt{x-ray}       &  8.474.240 & 4.756.543 & 4.051.112 & 3,99 & 3,34 \\
+    \texttt{mr}          &  9.970.564 & 2.929.128 & 2.441.280 & 3,01 & 3,09 \\
+    \texttt{osdb}        & 10.085.684 & 3.143.245 & 2.802.792 & 3,25 & 3,33 \\
+    \texttt{dickens}     & 10.192.446 & 3.014.753 & 2.799.520 & 3,29 & 3,93 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Nel confronto temporale con \texttt{bzip2 -9}, la pipeline finale resta tra \textbf{7$\times$ e
+19$\times$ più lenta} (6,6--11,5$\times$ al netto della KDF). Questo divario è atteso:
+\texttt{bzip2} è un eseguibile C puro e non esegue né l'avvio dell'interprete Python, né
+l'ordinamento segreto per blocco, né la derivazione \texttt{scrypt}, né l'autenticazione e i
+controlli difensivi su file ostili.

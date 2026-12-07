@@ -1,0 +1,73 @@
+\chapter{Conclusioni}
+
+Il lavoro svolto ha trasformato una pipeline sperimentale lenta, limitata ai soli file di testo
+e protetta da primitive improvvisate in un compressore completo, byte-safe, autenticato e
+verificato sperimentalmente. Tutti gli obiettivi fissati nelle Fasi~1--5 sono stati raggiunti:
+
+\begin{itemize}
+  \item \textbf{Velocità senza sacrificare il segreto:} la rinomina preventiva dei simboli ha
+        consentito di delegare il suffix array a \texttt{divsufsort} preservando l'ordine
+        segreto, rendendo la sBWT $24\text{--}79\times$ più veloce e riducendo i tempi totali di
+        compressione di $3{,}1\text{--}3{,}6\times$ (fino a $13\times$ nel lavoro interno senza
+        KDF).
+  \item \textbf{Efficienza di compressione:} la riscrittura degli stadi post-BWT su simboli
+        interi (Zero-RLE biiettivo + Huffman canonico) ha ridotto la dimensione dei file
+        compressi del 39--47\%, portando lo scarto rispetto a \texttt{bzip2 -9} dal +78\%/+97\%
+        al +9,0\%/+4,8\%.
+  \item \textbf{Robustezza e copertura universale:} l'elaborazione in memoria su byte con
+        indice primario e contenitore binario validato ha esteso la compatibilità da 20 a 36
+        file su 36, eliminando sentinelle, file intermedi in chiaro e \texttt{pickle}.
+  \item \textbf{Sicurezza verificata:} l'introduzione di \texttt{scrypt}, \texttt{HKDF},
+        permutazioni indipendenti \texttt{SHAKE-256} e formato autenticato v3
+        (\emph{Encrypt-then-MAC}) garantisce integrità, autenticità e difesa contro file ostili,
+        con un costo fisso contenuto ($\approx 0{,}17\text{ s}$ e 32~byte per file) e la
+        conferma di 209 test automatici e 116/118 mutazioni rilevate.
+\end{itemize}
+
+\section{Considerazioni critiche e limitazioni dichiarate}
+
+Con rigore metodologico, il progetto dichiara esplicitamente i limiti residui che rimangono
+fuori dal perimetro delle Fasi~1--5:
+
+\begin{enumerate}
+  \item \textbf{Riservatezza formale di \texttt{sBWT + bMTF}:} lo schema \emph{Encrypt-then-MAC}
+        garantisce integrità e autenticità contro attaccanti attivi, ma non dimostra la
+        sicurezza semantica (es.~resistenza ad attacchi a testo in chiaro scelto) delle
+        trasformate segrete.
+  \item \textbf{Metadati e tabella di Huffman in chiaro:} dimensioni, indici primari e tabella
+        delle lunghezze di Huffman sono autenticati ma non cifrati; inoltre comprimere prima di
+        proteggere fa trapelare informazioni attraverso la lunghezza del file compresso.
+  \item \textbf{Blocchi grandi nella bMTF e file sotto 900~KiB:} blocchi bMTF grandi riducono la
+        frazione di ranghi dipendenti dalla chiave, mentre file inferiori a 900~KiB consistono
+        in un unico blocco sBWT.
+  \item \textbf{Limiti della piattaforma Python:} l'interprete non garantisce l'azzeramento
+        sicuro delle chiavi in RAM e introduce un overhead di avvio rispetto a \texttt{bzip2}
+        scritto in C. Una password debole resta vulnerabile nonostante il rallentamento imposto
+        da \texttt{scrypt}.
+  \item \textbf{Elementi fuori perimetro o pendenti:} la variante MPI è rimasta sulla pipeline
+        testuale legacy; mancano 4 dei 12 file completi del corpus Silesia; prima del rilascio
+        finale restano previste la decompressione incrociata tra le tre macchine del gruppo
+        (Python 3.12, 3.13 e 3.14) e la chiusura delle 2 mutazioni residue non ancora testate.
+\end{enumerate}
+
+\section{Sviluppi futuri}
+
+Le scelte architetturali adottate (contenitore versionato con campo \texttt{coder}, chiavi
+separate per dominio, moduli disaccoppiati) aprono in modo naturale diverse direzioni di
+estensione:
+\begin{itemize}
+  \item \textbf{Fase~6 (studio empirico bMTF):} misurare sistematicamente il compromesso tra
+        dimensione dei blocchi bMTF (frazione di simboli dipendenti dalla chiave) e rapporto di
+        compressione.
+  \item \textbf{Cifratura autenticata (AEAD):} affiancare o sostituire l'\emph{Encrypt-then-MAC}
+        con uno schema AEAD standard (es.~ChaCha20-Poly1305 o AES-GCM) per cifrare anche
+        payload, indici primari e tabella di Huffman, garantendo riservatezza formalmente
+        dimostrabile.
+  \item \textbf{Codificatori entropici avanzati:} introdurre tabelle di Huffman multiple per
+        blocchi (come in \texttt{bzip2}) o una codifica aritmetica adattiva compilata,
+        sfruttando il campo \texttt{coder} già presente nell'header.
+  \item \textbf{Aggiornamento della variante MPI:} migrare i moduli distribuiti
+        (\texttt{compression\_mpi.py} e \texttt{decompression\_mpi.py}) al formato binario
+        autenticato v3 e alle permutazioni indipendenti per blocco, che si prestano naturalmente
+        alla distribuzione su più nodi senza propagare la password ai worker.
+\end{itemize}

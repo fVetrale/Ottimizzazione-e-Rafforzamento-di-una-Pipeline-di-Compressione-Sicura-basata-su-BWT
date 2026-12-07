@@ -1,0 +1,96 @@
+\relax 
+\providecommand \babel@aux [2]{\global \let \babel@toc \@gobbletwo }
+\@nameuse{bbl@beforestart}
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\babel@aux{italian}{}
+\babel@aux{italian}{}
+\@writefile{toc}{\contentsline {chapter}{Abstract}{3}{chapter*.2}\protected@file@percent }
+\citation{zeng2018}
+\citation{sassogiella2026}
+\@writefile{toc}{\contentsline {chapter}{\numberline {1}Introduzione}{4}{chapter.1}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {1.1}Contesto e criticità della pipeline ereditata}{4}{section.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {1.2}Principi guida e piano di intervento}{5}{section.1.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {1.3}Struttura della tesina}{5}{section.1.3}\protected@file@percent }
+\citation{zeng2018}
+\citation{karkkainen2006}
+\citation{mori_divsufsort}
+\@writefile{toc}{\contentsline {chapter}{\numberline {2}Algoritmi, Primitive e Librerie utilizzati}{7}{chapter.2}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {2.1}Algoritmi di compressione e trasformazione}{7}{section.2.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1.1}Scrambled Burrows--Wheeler Transform e Suffix Array}{7}{subsection.2.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1.2}Blocky Move-To-Front (bMTF)}{7}{subsection.2.1.2}\protected@file@percent }
+\citation{seward_bzip2}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1.3}Zero-Run-Length Encoding biiettivo}{8}{subsection.2.1.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1.4}Codifica di Huffman canonica e codificatori scartati}{8}{subsection.2.1.4}\protected@file@percent }
+\citation{rfc7914}
+\citation{rfc5869}
+\citation{fips202}
+\citation{rfc2104}
+\@writefile{toc}{\contentsline {section}{\numberline {2.2}Primitive crittografiche standard (Fase 5)}{9}{section.2.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2.3}Linguaggio e librerie software}{9}{section.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {chapter}{\numberline {3}Ottimizzazione della Pipeline (Fasi 1--4)}{10}{chapter.3}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {3.1}Fase 1: sBWT con Suffix Array nativo}{10}{section.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3.2}Fase 2: riscrittura degli stadi post-BWT su simboli interi}{11}{section.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Bug critici individuati e risolti.}{11}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3.3}Fase 3: pipeline a byte, contenitore binario e sfide operative}{11}{section.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3.1}Eliminazione della sentinella, alfabeto fisso e contenitore unico}{12}{subsection.3.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3.2}Sfide emerse dall'integrazione}{12}{subsection.3.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3.4}Fase 4: ottimizzazione della decompressione}{12}{section.3.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {chapter}{\numberline {4}Rafforzamento Crittografico (Fase 5)}{14}{chapter.4}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {4.1}Modello di attaccante e vulnerabilità eliminate}{14}{section.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4.2}Gerarchia delle chiavi e derivazione}{15}{section.4.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4.1}{\ignorespaces Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5.}}{15}{figure.caption.4}\protected@file@percent }
+\providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
+\newlabel{fig:gerarchia-chiavi}{{4.1}{15}{Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5}{figure.caption.4}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4.3}Permutazioni indipendenti per blocco e impatto prestazionale}{15}{section.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4.4}Formato autenticato v3 (\emph  {Encrypt-then-MAC})}{16}{section.4.4}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4.2}{\ignorespaces Layout binario del contenitore autenticato v3 (\emph  {Encrypt-then-MAC}).}}{16}{figure.caption.5}\protected@file@percent }
+\newlabel{fig:formato-v3}{{4.2}{16}{Layout binario del contenitore autenticato v3 (\emph {Encrypt-then-MAC})}{figure.caption.5}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4.5}Validazione difensiva post-tag contro file ostili}{16}{section.4.5}\protected@file@percent }
+\citation{corpora}
+\@writefile{toc}{\contentsline {chapter}{\numberline {5}Verifica, Testing e Risultati Sperimentali}{17}{chapter.5}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {5.1}Ambiente di esecuzione, dataset e protocollo di misura}{17}{section.5.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5.2}Strategia di verifica e \emph  {mutation testing}}{17}{section.5.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5.3}Analisi dei risultati sperimentali}{18}{section.5.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {5.1}{\ignorespaces Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB).}}{18}{table.caption.6}\protected@file@percent }
+\newlabel{tab:confronto-globale}{{5.1}{18}{Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB)}{table.caption.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3.1}Dimensione compressa ed efficienza rispetto a \texttt  {bzip2 -9}}{18}{subsection.5.3.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5.1}{\ignorespaces Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt  {bzip2 -9}.}}{19}{figure.caption.7}\protected@file@percent }
+\newlabel{fig:dimensione}{{5.1}{19}{Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt {bzip2 -9}}{figure.caption.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3.2}Tempi di esecuzione, costo della KDF e breakdown per stadio}{19}{subsection.5.3.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5.2}{\ignorespaces Tempi \emph  {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt  {scrypt}.}}{19}{figure.caption.8}\protected@file@percent }
+\newlabel{fig:tempi}{{5.2}{19}{Tempi \emph {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt {scrypt}}{figure.caption.8}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5.3}{\ignorespaces Distribuzione del tempo interno per singolo stadio sui 17 file di testo.}}{20}{figure.caption.9}\protected@file@percent }
+\newlabel{fig:breakdown}{{5.3}{20}{Distribuzione del tempo interno per singolo stadio sui 17 file di testo}{figure.caption.9}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3.3}Copertura universale, memoria e confronto sui nuovi file}{20}{subsection.5.3.3}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5.4}{\ignorespaces Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5.}}{20}{figure.caption.10}\protected@file@percent }
+\newlabel{fig:copertura-memoria}{{5.4}{20}{Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5}{figure.caption.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5.2}{\ignorespaces Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0.}}{21}{table.caption.11}\protected@file@percent }
+\newlabel{tab:silesia}{{5.2}{21}{Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0}{table.caption.11}{}}
+\@writefile{toc}{\contentsline {chapter}{\numberline {6}Conclusioni}{22}{chapter.6}\protected@file@percent }
+\@writefile{lof}{\addvspace {10\p@ }}
+\@writefile{lot}{\addvspace {10\p@ }}
+\@writefile{toc}{\contentsline {section}{\numberline {6.1}Considerazioni critiche e limitazioni dichiarate}{22}{section.6.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6.2}Sviluppi futuri}{23}{section.6.2}\protected@file@percent }
+\bibcite{zeng2018}{1}
+\bibcite{sassogiella2026}{2}
+\bibcite{karkkainen2006}{3}
+\bibcite{mori_divsufsort}{4}
+\bibcite{seward_bzip2}{5}
+\bibcite{rfc7914}{6}
+\bibcite{rfc5869}{7}
+\bibcite{fips202}{8}
+\bibcite{rfc2104}{9}
+\bibcite{corpora}{10}
+\gdef \@abspage@last{25}
