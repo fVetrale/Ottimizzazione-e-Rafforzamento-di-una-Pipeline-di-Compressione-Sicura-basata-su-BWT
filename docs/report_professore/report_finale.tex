@@ -1,0 +1,485 @@
+% Report finale: fase 5 (rafforzamento) e risultati complessivi della pipeline di
+% compressione sicura basata su BWT. Si compila con pdflatex (o latexmk -pdf).
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{0.4em}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{Ottimizzazione e rafforzamento di una pipeline\\di compressione sicura basata su BWT\\[0.5em]
+\large Report finale: rafforzamento e risultati complessivi}
+\author{Filippo Vetrale NF22500049 \and Mattia Gallucci NF22500127 \and Sebastiano Caliendo NF22500125}
+\date{22 dicembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Questo report chiude il lavoro sulla pipeline di compressione sicura basata su sBWT e bMTF.
+Il report precedente descriveva le fasi prestazionali (1--4) e lasciava aperta la fase di
+rafforzamento crittografico. Qui descriviamo la fase 5: le primitive improvvisate della
+versione originale (un generatore pseudocasuale non crittografico, una catena di MD5, la
+password usata direttamente come chiave) sono state sostituite da primitive standard della
+libreria di Python, e ogni file compresso è ora protetto da un tag di autenticazione verificato
+prima di qualunque decodifica. La suite di test è passata da 97 a 209 test, e la sua efficacia
+è stata misurata con la prova per mutazioni. Il costo della sicurezza è di circa 0,17~s per file
+e per direzione, voluto e dovuto alla derivazione della chiave, e di 32 byte per file. Nel
+confronto finale con la versione di partenza la compressione è circa tre volte più veloce, i file
+compressi sono più piccoli del 39\%, la distanza da \texttt{bzip2 -9} scende dal 78\% al 9\%, e la
+pipeline tratta tutti i 36 file dei corpus contro i 20 iniziali.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Dove eravamo rimasti}
+
+Alla fine della fase 4 la pipeline era corretta e veloce. Il suffix array veniva calcolato da
+una libreria nativa (divsufsort) senza cambiare l'ordine segreto della sBWT; MTF, Zero-RLE e
+Huffman canonico lavoravano su simboli interi; tutto avveniva in memoria e su byte, con un unico
+contenitore binario validato al posto di \texttt{pickle}; la decompressione era stata
+accelerata con tabelle di lookup e con il \emph{pointer jumping} nella BWT inversa.
+
+La parte ``segreta'' dello schema, però, aveva solo l'aspetto della crittografia. Prima di
+iniziare la fase abbiamo riletto il codice e confermato sei debolezze:
+\begin{itemize}
+  \item \textbf{generatore non crittografico}: l'ordine segreto dei simboli, sia nella sBWT sia
+        nella bMTF, veniva da un generatore di uso generale (Mersenne Twister) inizializzato con
+        la chiave, il cui stato si ricostruisce osservandone una parte dell'output;
+  \item \textbf{nessuna derivazione della chiave}: la password, concatenata al nonce, era usata
+        direttamente, quindi provare una password costava quanto una compressione;
+  \item \textbf{stessa permutazione per tutti i blocchi}: la permutazione della sBWT dipendeva
+        solo dalla chiave e dai simboli presenti, e due blocchi con lo stesso alfabeto venivano
+        trasformati allo stesso modo;
+  \item \textbf{bMTF concatenata con MD5}: gli alfabeti dei blocchi partivano da un vettore di
+        inizializzazione fisso e si concatenavano con MD5, quindi ogni blocco dipendeva dal
+        precedente;
+  \item \textbf{nessun controllo di integrità}: un file modificato, o aperto con la password
+        sbagliata, poteva essere decompresso in dati diversi senza alcun errore (era il 19\% delle
+        alterazioni non riconosciute, citato nel report precedente);
+  \item \textbf{limiti deboli sulle risorse}: il decoder accettava blocchi fino a 4~GiB, e la
+        dimensione dell'output non era limitata.
+\end{itemize}
+
+Il principio guida della fase è rimasto quello dichiarato all'inizio del progetto: \emph{non
+inventare crittografia}. Lo schema sBWT + bMTF resta quello di partenza; cambiano il modo in cui
+le sue chiavi vengono prodotte e il modo in cui il file viene protetto.
+
+Prima di modificare il codice abbiamo misurato di nuovo la pipeline della fase 4 sulla stessa
+macchina, per avere un riferimento aggiornato con cui confrontare il costo della sicurezza, e
+abbiamo stimato in anticipo quanto sarebbero costati la derivazione della chiave e il tag.
+
+% ---------------------------------------------------------------------------
+\section{Modello di attaccante}
+
+Per decidere cosa proteggere bisogna prima dire da chi. Abbiamo considerato tre attaccanti:
+\begin{itemize}
+  \item \textbf{chi legge il file compresso} senza conoscere la password: vede tutto il
+        contenitore, cioè dimensioni, nonce, indici primari, tabella di Huffman e dati;
+  \item \textbf{chi modifica il file}, per esempio durante una trasmissione, senza conoscere la
+        password: può cambiare, troncare, estendere o ricombinare byte di file diversi, e poi far
+        aprire il risultato alla vittima;
+  \item \textbf{chi prova a indovinare la password} avendo a disposizione un file: ha tempo e
+        potenza di calcolo, ma non conosce la password.
+\end{itemize}
+
+Restano fuori dal modello, e quindi non sono coperti, una macchina compromessa (chi legge la
+memoria o la tastiera vede la password), i canali laterali come tempi e cache (solo il confronto
+del tag è a tempo costante), la cancellazione delle chiavi dalla memoria, che Python non
+garantisce, e chi conosce la password e costruisce di proposito un file ostile. Contro
+quest'ultimo il tag non serve, e restano solo i controlli dei decoder e i limiti sulle risorse.
+
+% ---------------------------------------------------------------------------
+\section{Fase 5 --- Rafforzamento}
+
+La fase è stata divisa in passi indipendenti, ciascuno con i propri test e rivisto da un altro
+membro del gruppo prima di proseguire: prima il modulo delle chiavi, poi le nuove trasformate,
+poi il formato autenticato, infine una suite di test dedicata e le misure.
+
+\subsection{Gerarchia delle chiavi}
+
+Ogni file ha un nonce di 16 byte estratto dal generatore crittografico del sistema operativo e
+salvato in chiaro. La password viene prima normalizzata in forma Unicode NFC, così due modi
+diversi di scrivere la stessa lettera accentata danno la stessa chiave, e poi combinata con il
+nonce da \textbf{scrypt}, una funzione di derivazione resa lenta di proposito: sulla nostra
+macchina costa circa 0,17~s e 32~MiB di memoria per ogni tentativo. Il nonce fa da \emph{salt}:
+la stessa password produce una chiave diversa per ogni file, e una tabella precalcolata di
+password non serve a niente.
+
+Da scrypt si ottiene una chiave principale, da cui \textbf{HKDF} ricava due chiavi indipendenti
+con etichette diverse: $K_\mathrm{enc}$ per le trasformate e $K_\mathrm{mac}$ per
+l'autenticazione. Usare la stessa chiave per due scopi diversi è una classica fonte di errori, e
+la separazione la evita alla radice. Da $K_\mathrm{enc}$ si ricava infine, con HMAC, una chiave per
+ogni blocco, che dipende anche dal nonce, dall'indice del blocco e da un'etichetta di dominio
+(``sbwt'' oppure ``bmtf''). La figura~\ref{fig:chiavi} riassume la gerarchia.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  node distance=0.7cm and 1.0cm,
+  box/.style={draw, rounded corners, align=center, font=\small, inner sep=4pt},
+  arr/.style={-{Stealth[length=2mm]}},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+  \node[box] (pw) {password\\(normalizzata NFC)};
+  \node[box, right=2.2cm of pw] (nonce) {nonce di 16 byte\\(in chiaro)};
+  \node[box, below=0.9cm of $(pw)!0.5!(nonce)$] (scrypt) {scrypt\\$N=2^{15},\ r=8,\ p=3$};
+  \node[box, below=of scrypt] (master) {chiave principale};
+  \node[box, below left=0.9cm and 0.6cm of master] (kenc) {$K_\mathrm{enc}$};
+  \node[box, below right=0.9cm and 0.6cm of master] (kmac) {$K_\mathrm{mac}$};
+  \node[box, below left=0.9cm and -0.4cm of kenc] (bs) {chiave del blocco\\sBWT $i$};
+  \node[box, below right=0.9cm and -0.4cm of kenc] (bm) {chiave del blocco\\bMTF $j$};
+  \node[box, below=of bs] (ps) {ordine segreto\\dei 256 byte};
+  \node[box, below=of bm] (pm) {alfabeto iniziale\\della bMTF};
+  \node[box, below=2.4cm of kmac] (tag) {tag HMAC-SHA256\\dell'intero file};
+  \draw[arr] (pw) -- (scrypt);
+  \draw[arr] (nonce) -- (scrypt);
+  \draw[arr] (scrypt) -- (master);
+  \draw[arr] (master) -- node[lab]{HKDF ``enc''} (kenc);
+  \draw[arr] (master) -- node[lab]{HKDF ``mac''} (kmac);
+  \draw[arr] (kenc) -- node[lab]{HMAC} (bs);
+  \draw[arr] (kenc) -- node[lab]{HMAC} (bm);
+  \draw[arr] (bs) -- node[lab]{SHAKE-256} (ps);
+  \draw[arr] (bm) -- node[lab]{SHAKE-256} (pm);
+  \draw[arr] (kmac) -- (tag);
+\end{tikzpicture}
+\caption{Gerarchia delle chiavi della fase 5.}
+\label{fig:chiavi}
+\end{figure}
+
+Un dettaglio che vale la pena spiegare riguarda i parametri di scrypt: non sono scritti nel
+file, ma sono costanti legate alla versione del formato. Se fossero nel file verrebbero letti
+prima di poter verificare il tag, e un attaccante potrebbe alzarli a piacere e costringere chi
+apre il file a consumare memoria e tempo enormi. Lo stesso ragionamento, ``nulla di ciò che viene
+usato prima della verifica deve essere controllabile dall'attaccante'', ha guidato tutto il resto
+della fase.
+
+La revisione di questo passo ha trovato un problema poco evidente: in caso di password con
+caratteri non validi, l'eccezione sollevata conservava al proprio interno, nel contesto
+dell'errore originale, la password intera. Ora l'errore viene sollevato in modo da non portarsi
+dietro quel contesto, e un test lo controlla. Per lo stesso modulo abbiamo verificato le funzioni
+di derivazione con i vettori di prova ufficiali delle rispettive RFC e confrontato 5.000 chiavi di
+blocco con un'implementazione scritta separatamente, senza trovare differenze.
+
+\subsection{Permutazioni crittografiche per blocco}
+
+La chiave di ogni blocco alimenta SHAKE-256, una funzione che produce un flusso di byte
+pseudocasuali di lunghezza arbitraria. Il flusso mescola l'alfabeto dei 256 byte con l'algoritmo
+di Fisher--Yates; i valori che introdurrebbero uno sbilanciamento verso alcune posizioni vengono
+scartati (\emph{rejection sampling}), così ogni permutazione ha esattamente la stessa probabilità.
+La permutazione così ottenuta sostituisce sia il Mersenne Twister della sBWT sia la catena di MD5
+della bMTF.
+
+Ne seguono tre proprietà, tutte verificate dai test:
+\begin{itemize}
+  \item ogni blocco ha una permutazione propria, e due blocchi con contenuto identico vengono
+        trasformati in modo diverso;
+  \item la permutazione della sBWT e quella della bMTF dello stesso blocco sono indipendenti,
+        grazie alle etichette di dominio;
+  \item non c'è più una catena tra i blocchi: ognuno si decodifica da solo, e i processi
+        paralleli ricevono solo il blocco e la sua permutazione, mai la password o le chiavi.
+\end{itemize}
+
+Le nuove funzioni di sBWT e bMTF accettano una permutazione esplicita e lavorano su array
+NumPy. La rinomina dei simboli introdotta nella fase 1 si applica ora direttamente all'ordine
+segreto dei 256 byte, e divsufsort lavora su un array di byte senza conversioni intermedie. Ne è
+venuto anche un guadagno di prestazioni: la sBWT è passata da 2,37 a 0,48~s sui 25 file di
+Canterbury e Calgary. Per controllare di non aver rotto nulla, abbiamo verificato che, a parità di
+permutazione, il nuovo percorso produca lo stesso output del precedente su 1.500 casi casuali, sui
+casi limite e su un file compresso intero.
+
+\subsection{Formato autenticato ed Encrypt-then-MAC}
+
+Il contenitore passa alla versione 3. Struttura e ordine dei campi restano quelli già previsti
+nella fase 3, che aveva lasciato apposta lo spazio per il nonce e per il tag; ora il tag di 32
+byte in fondo al file diventa obbligatorio (tabella~\ref{tab:formato}).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrl}
+\toprule
+Campo & Byte & Autenticato \\
+\midrule
+Header (magic, versione, dimensioni, codificatore, ...) & 54 & sì \\
+Nonce & 16 & sì \\
+Indici primari & 4 per blocco & sì \\
+Tabella di Huffman & variabile & sì \\
+Dati compressi & variabile & sì \\
+Tag HMAC-SHA256 & 32 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Struttura del contenitore nella versione 3.}
+\label{tab:formato}
+\end{table}
+
+Il tag copre tutto ciò che lo precede, header e nonce compresi; anche il campo che dichiara la
+lunghezza del tag è autenticato, quindi il file viene firmato quando quel campo ha già il valore
+finale.
+
+In decompressione l'ordine delle operazioni è obbligatorio. Si leggono solo i pochi byte che
+servono a riconoscere il formato (magic, versione e lunghezza del tag), si derivano le chiavi, si
+verifica il tag con un confronto a tempo costante, e solo se il tag è corretto si interpreta il
+resto del file. Una password sbagliata e un file manomesso producono lo stesso errore con lo
+stesso messaggio, così chi attacca non può distinguere i due casi. Le versioni 1 e 2 del formato
+vengono rifiutate, come i file senza tag: nessuno può far accettare un file privo di
+autenticazione presentandolo come una versione vecchia.
+
+Lo schema è quindi un \emph{Encrypt-then-MAC}: si autentica il risultato della trasformazione, e
+chi non conosce la password non riesce a far eseguire nessun decoder su dati scelti da lui. È il
+pezzo che mancava al report precedente: le alterazioni che i controlli di formato non potevano
+riconoscere per costruzione ora vengono rifiutate tutte.
+
+\subsection{Limiti sulle risorse}
+
+Il tag ferma chi non conosce la password, ma non chi la conosce. Per questo i decoder restano
+difensivi anche dopo la verifica, e i limiti vengono controllati prima di qualunque decodifica
+pesante:
+\begin{itemize}
+  \item un blocco BWT può essere al massimo di 16~MiB, contro i 4~GiB accettati prima;
+  \item i blocchi della bMTF devono stare tra 10~KiB e 8~MiB, cioè nei valori che il
+        codificatore usa davvero;
+  \item la dimensione dichiarata dell'output è limitata a 1~GiB, limite che il chiamante può
+        alzare in modo esplicito;
+  \item la Zero-RLE non può produrre più valori della dimensione dichiarata, e la tabella di
+        Huffman continua a essere controllata;
+  \item l'output viene scritto in un file temporaneo e rinominato solo alla fine: in caso di
+        errore non resta un file decompresso a metà.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Verifica}
+
+La fase 5 ha portato la suite da 97 a 209 test, tutti superati. Ogni requisito di sicurezza
+fissato nel piano ha test dedicati (tabella~\ref{tab:requisiti}).
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.2cm}L}
+\toprule
+Requisito & Come è verificato \\
+\midrule
+Una password sbagliata viene rifiutata & anche su file vuoto e con i parametri reali di scrypt;
+equivalenza delle forme NFC e NFD \\
+Un byte modificato nell'header, nei dati o nel tag viene rifiutato & modifica di ogni singolo
+byte, 300 corruzioni multiple, troncamenti, estensioni, scambio di nonce, tag e dati tra file
+diversi, file oltre 1~MiB \\
+Il nonce cambia a ogni esecuzione & 50 compressioni dello stesso input danno 50 nonce e 50 output
+diversi \\
+Le permutazioni cambiano tra blocchi e tra sBWT e bMTF & tutte distinte anche su più di 256 blocchi;
+blocchi identici trasformati in modo diverso \\
+Un file malformato è rifiutato senza eseguire codice & \texttt{pickle} ostile; verifica del tag prima
+di qualunque decoder, controllata sostituendo i decoder; file ostili firmati \\
+Nessuna traccia su disco & dopo un errore non resta né il file di output né quello temporaneo \\
+Nessun segreto esposto & né nei processi paralleli, né nei messaggi di errore, né su standard output
+o standard error \\
+\bottomrule
+\end{tabularx}
+\caption{Requisiti di sicurezza e test che li verificano.}
+\label{tab:requisiti}
+\end{table}
+
+Un test che passa dice poco se non si sa cosa sarebbe successo con un errore nel codice. Per
+misurare la qualità dei test abbiamo quindi usato la \textbf{prova per mutazioni}: si introduce
+di proposito un errore plausibile nel codice (per esempio confrontare il tag con un normale
+confronto di uguaglianza invece che a tempo costante, calcolarlo solo sui primi 64~KiB del file,
+oppure ripetere la stessa permutazione ogni quattro blocchi) e si controlla che almeno un test
+fallisca. La tabella~\ref{tab:mutazioni} riporta i risultati.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrl}
+\toprule
+Passo & Mutazioni rilevate & Note \\
+\midrule
+Modulo delle chiavi & 37 su 39 & le 2 superstiti sono equivalenti all'originale \\
+Permutazioni & 29 su 29 & dopo un test aggiunto in revisione \\
+Formato autenticato & 34 su 34 & \\
+Suite di rafforzamento & 16 su 16 & altre 4 lacune trovate e chiuse con 7 test \\
+\bottomrule
+\end{tabular}
+\caption{Prova per mutazioni, passo per passo.}
+\label{tab:mutazioni}
+\end{table}
+
+Il lavoro più utile è venuto proprio dalle mutazioni che inizialmente sopravvivevano: hanno
+mostrato lacune nei test, non nel codice. Per esempio nessun test controllava che il tag coprisse
+anche file più grandi di 64~KiB, che le permutazioni non si ripetessero dopo molti blocchi, o che
+la chiave non venisse passata ai processi paralleli dentro una funzione parziale. Per ciascuna è
+stato aggiunto un test. Restano due mutazioni che nessun test rileva: un limite della Zero-RLE
+allentato a 16~MiB e una lettura dei metadati con \texttt{pickle}. Nessuna delle due è nel codice
+attuale, ma un errore di quel tipo oggi non verrebbe segnalato.
+
+% ---------------------------------------------------------------------------
+\section{Il costo della sicurezza}
+
+Il benchmark segue lo stesso protocollo delle fasi precedenti: Canterbury e Calgary (25 file,
+5,95~MB), tre ripetizioni misurate dopo una di riscaldamento, mediana per file e poi somma, sulla
+stessa macchina della fase 4.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrr}
+\toprule
+25 file & Fine fase 4 & Fine fase 5 \\
+\midrule
+Compressione, tempo totale              & 3,95 s & 6,05 s \\
+\quad di cui derivazione della chiave   & ---    & 4,28 s \\
+\quad senza derivazione (stima)         & 3,95 s & 1,77 s \\
+Decompressione, tempo totale            & 2,32 s & 5,88 s \\
+\quad di cui derivazione della chiave   & ---    & 4,31 s \\
+\quad senza derivazione (stima)         & 2,32 s & 1,58 s \\
+\bottomrule
+\end{tabular}
+\caption{Costo della fase 5 sui 25 file di Canterbury e Calgary.}
+\label{tab:costo}
+\end{table}
+
+Come mostra la tabella~\ref{tab:costo}, il costo della fase è quasi tutto scrypt: circa 0,17~s
+per file in ciascuna direzione. Non lo consideriamo una regressione, perché è lento di proposito:
+è lo stesso tempo che un attaccante deve pagare per ogni password che prova. Il calcolo del tag
+costa meno di un millisecondo per file. Tolta la derivazione della chiave, la pipeline è anzi più
+veloce di prima, grazie alle nuove sBWT e bMTF su NumPy. Il confronto stadio per stadio va però
+letto con cautela: anche due stadi rimasti identici risultano più veloci del 17--32\%, per una
+causa che non abbiamo individuato, mentre \texttt{bzip2} nello stesso benchmark resta entro il 2\%.
+
+La memoria massima in compressione scende da 163 a 68~MB; in decompressione sale da 63 a 68~MB,
+perché scrypt con questi parametri usa 32~MiB.
+
+In byte la fase aggiunge solo il tag, 32 byte per file: lo 0,05\% del compresso sui 25 file,
+l'1,9\% sul file più piccolo (3,7~KB) e lo 0,01\% su \texttt{book1} (769~KB). Il rapporto di
+compressione passa da 3,767 a 3,761, una differenza dovuta soprattutto alle permutazioni casuali,
+che cambiano leggermente le statistiche dei ranghi. Sui corpus Large e Silesia (11 file, 75~MB)
+tutti i file tornano identici dopo la decompressione.
+
+% ---------------------------------------------------------------------------
+\section{Risultati complessivi}
+
+Per chiudere il progetto abbiamo confrontato la pipeline finale con quella originale, misurata
+all'inizio del lavoro con lo stesso protocollo e sulla stessa macchina. La versione originale
+funzionava solo su 20 dei 36 file dei quattro corpus: gli altri 16 (file binari, pagine con
+caratteri non UTF-8 e tutto Silesia) la facevano interrompere. Il confronto di tempi e dimensioni
+si fa quindi sui 17 file di testo di Canterbury e Calgary, usati come riferimento in tutte le fasi
+(tabella~\ref{tab:finale}).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrl}
+\toprule
+Misura (17 file di testo, 3,46~MB) & Fase 0 & Fase 5 & Variazione \\
+\midrule
+Compressione, tempo totale              & 15,91 s & 5,12 s & 3,1$\times$ più veloce \\
+Compressione, lavoro interno senza KDF  & 14,21 s & 1,10 s & 13$\times$ più veloce \\
+Decompressione, tempo totale            & 3,22 s  & 5,06 s & $+57\%$ \\
+Decompressione, tempo totale senza KDF  & 3,22 s  & 2,26 s & $-30\%$ \\
+Dimensione compressa                    & 1.743.298 B & 1.064.133 B & $-39\%$ \\
+Dimensione rispetto a \texttt{bzip2 -9} & $+78{,}5\%$ & $+9{,}0\%$ & \\
+Memoria massima in compressione         & 156 MB & 68 MB & $-56\%$ \\
+File supportati (tutti i corpus)        & 20 su 36 & 36 su 36 & binari compresi \\
+\bottomrule
+\end{tabular}
+\caption{Versione originale e versione finale a confronto.}
+\label{tab:finale}
+\end{table}
+
+La compressione è circa tre volte più veloce anche pagando la derivazione della chiave, e tredici
+volte più veloce nel lavoro interno se la si esclude. La decompressione dei 17 file piccoli
+risulta invece più lenta: il costo fisso di scrypt pesa molto su file di pochi kilobyte. Sui file
+più grandi il quadro si rovescia: sui 20 file supportati in origine la decompressione è
+praticamente pari (+4,5\%), e su \texttt{E.coli} (4,6~MB) scende da 2,77 a 2,19~s nonostante la
+derivazione della chiave. Su quei 20 file i dati compressi si riducono del 47\% e la distanza da
+\texttt{bzip2 -9} scende sotto il 5\%.
+
+Sull'insieme completo dei 36 file (81~MB) la pipeline finale raggiunge un rapporto di compressione
+di 2,86, contro 3,18 di \texttt{bzip2 -9}. In tempo restiamo da 7 a 19 volte più lenti di
+\texttt{bzip2}, che è scritto interamente in C, mentre noi restiamo in Python con librerie native;
+inoltre facciamo lavoro che \texttt{bzip2} non fa: l'ordinamento segreto, la derivazione della
+chiave, l'autenticazione e i controlli contro i file manomessi.
+
+La tabella~\ref{tab:fasi} riassume da dove vengono i miglioramenti.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{c>{\raggedright\arraybackslash}p{6.2cm}L}
+\toprule
+Fase & Cosa ha cambiato & Effetto principale \\
+\midrule
+1 & Suffix array con divsufsort al posto di DC3 in Python & compressione da 15,9 a 3,8~s sui 17 file \\
+2 & Codifica sui simboli interi, Huffman canonico & base per il formato a byte \\
+3 & Pipeline a byte, Zero-RLE, contenitore binario validato & file $-39\%$, tutti i file supportati,
+niente \texttt{pickle} \\
+4 & Decodifica di Huffman, BWT inversa e MTF inversa veloci & decompressione sotto il punto di partenza \\
+5 & scrypt, HKDF, permutazioni SHAKE-256 per blocco, HMAC, limiti sulle risorse & +0,17~s per file e
+direzione, +32~B per file; integrità e autenticità \\
+\bottomrule
+\end{tabularx}
+\caption{Contributo di ciascuna fase.}
+\label{tab:fasi}
+\end{table}
+
+\paragraph{Quanto è affidabile il confronto.} La versione originale non è stata rieseguita il
+giorno della misura finale. Per stimare quanto lo stato della macchina abbia influito abbiamo
+usato \texttt{bzip2}, il cui codice non è mai cambiato: nello stesso periodo risulta più veloce
+del 7--11\%. Una parte dei miglioramenti, dell'ordine del 10\%, può quindi dipendere dalla
+macchina, ma i risultati principali (tre-quattro volte in compressione, $-39\%$ e $-47\%$ in
+dimensione) sono molto più grandi di questo margine, e la dimensione compressa non dipende dalla
+macchina. Infine, poiché il nonce casuale cambia le permutazioni a ogni esecuzione, la dimensione
+compressa varia leggermente da una prova all'altra (sui 17 file, di qualche centinaio di byte).
+
+% ---------------------------------------------------------------------------
+\section{Limiti dichiarati}
+
+Riteniamo importante dichiarare con chiarezza cosa il lavoro \emph{non} garantisce:
+\begin{itemize}
+  \item Encrypt-then-MAC dà integrità e autenticità, ma non rende sBWT + bMTF un cifrario
+        dimostrabilmente sicuro: la resistenza a un attacco con testo in chiaro scelto non è
+        dimostrata;
+  \item la bMTF con blocchi grandi resta debole, perché pochi ranghi dipendono dalla chiave;
+  \item dimensioni, indici primari e tabella di Huffman restano in chiaro: il tag li autentica ma
+        non li nasconde, e la tabella rivela la distribuzione dei simboli;
+  \item comprimere prima di proteggere fa trapelare informazioni attraverso la lunghezza del file;
+  \item sotto i 900~KB c'è un solo blocco sBWT, quindi la chiave per blocco non aggiunge
+        permutazioni;
+  \item scrypt rallenta i tentativi ma non salva una password debole;
+  \item il tag non protegge da un file ostile creato da chi conosce la password: per questo
+        esistono i limiti sulle risorse;
+  \item Python non garantisce la cancellazione delle chiavi dalla memoria;
+  \item la versione MPI della pipeline non è stata convertita e conserva le primitive originali;
+  \item i file della versione 2 del formato non sono più leggibili.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Conclusioni}
+
+Il progetto è partito da una pipeline interamente in Python, lenta, limitata ai file di testo e
+protetta da primitive improvvisate. Le fasi 1--4 l'hanno resa veloce, compatta e robusta: il
+calcolo del suffix array con una libreria nativa senza perdere l'ordine segreto, la codifica sui
+simboli interi, il formato binario validato e la decompressione vettoriale. La fase 5 ha
+sostituito Mersenne Twister, MD5 e la password usata come chiave con primitive standard della
+libreria di Python (scrypt, HKDF, HMAC-SHA256, SHAKE-256 e il generatore del sistema operativo), e
+ha aggiunto un controllo di integrità che si esegue prima di qualunque decodifica.
+
+Oggi chi non conosce la password non può modificare un file senza che la modifica venga
+rifiutata, né far lavorare i decoder su dati scelti da lui, né sfruttare una tabella precalcolata
+di password. Il prezzo è di circa 0,17~s per file e per direzione, frutto di una scelta voluta, e
+di 32 byte per file. La riservatezza resta invece quella delle trasformate segrete, che non è
+dimostrata: un possibile sviluppo futuro è misurare quanto costi, in rapporto di compressione,
+rendere la bMTF più dipendente dalla chiave usando blocchi più piccoli. Sarebbe comunque un
+indicatore, non una prova di sicurezza.
+
+Tutto il lavoro è stato condotto con gli stessi principi dichiarati all'inizio: misurare prima di
+ottimizzare, verificare a ogni passo e non inventare crittografia.
+
+\end{document}
