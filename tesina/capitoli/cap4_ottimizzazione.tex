@@ -78,32 +78,53 @@ schema.
 
 La soluzione adottata sfrutta un'osservazione semplice: anziché modificare l'ordine di
 confronto interno alla libreria, si \emph{rinomina preventivamente} ogni simbolo del blocco
-con il suo rango nell'ordine segreto (\texttt{secretRanks}). Poiché i ranghi interi rispettano
-esattamente l'ordine imposto dalla chiave, l'ordinamento naturale eseguito da
-\texttt{divsufsort} sull'array dei ranghi coincide con l'ordinamento segreto dei suffissi
-originali, senza che la libreria nativa debba conoscere l'esistenza della chiave.
+con il suo rango intero nell'ordine segreto (\texttt{secretRanks}). In questa fase la funzione
+ereditata che trasforma la chiave in un ordinamento dell'alfabeto (\texttt{customSort}) è stata
+mantenuta intenzionalmente invariata, in modo da poter verificare l'equivalenza carattere per
+carattere rispetto a DC3; come illustrato nel Capitolo~\ref{cap:hardening}, nella Fase~5 il
+medesimo meccanismo di rinomina viene conservato, sostituendo però la generazione
+dell'ordinamento con permutazioni crittografiche indipendenti per blocco.
 
-Per chiarire il meccanismo, si consideri il testo \texttt{"banana\$"} (dove \texttt{\$} indica
-la sentinella \verb|\003| usata prima della Fase~3) con la chiave \texttt{"chiave"}:
+Il flusso con cui la chiave determina la sBWT senza che \texttt{divsufsort} debba conoscerla
+si articola in tre passaggi. Per chiarirli, si consideri il testo \texttt{"banana\$"} (dove
+\texttt{\$} rappresenta la sentinella \verb|\003| usata prima della Fase~3) con la chiave
+\texttt{"chiave"}:
 \begin{enumerate}
-  \item \textbf{Ordine segreto:} il generatore assegna ai simboli un peso segreto (con la
-        sentinella forzata a $-1$ perché preceda ogni altro simbolo):
+  \item \textbf{Dalla chiave all'ordine segreto:} \texttt{secretRanks} estrae l'alfabeto
+        ordinato dei simboli distinti (\texttt{['\$', 'a', 'b', 'n']}) e invoca
+        \texttt{getSecretSort} in \texttt{customSort.py}. Tale funzione inizializza il
+        generatore pseudocasuale con la chiave (\texttt{random.seed}), assegna a ciascun
+        simbolo un peso reale in $[0, 1)$ tramite \texttt{random.random()} e forza la
+        sentinella a $-1$ affinché preceda sempre ogni altro simbolo:
         \[
           \texttt{'\$'} \mapsto -1, \quad \texttt{'n'} \mapsto 0{,}055, \quad
-          \texttt{'b'} \mapsto 0{,}293, \quad \texttt{'a'} \mapsto 0{,}527,
+          \texttt{'b'} \mapsto 0{,}293, \quad \texttt{'a'} \mapsto 0{,}527.
         \]
-        definendo l'ordine segreto $\texttt{\$} < \texttt{n} < \texttt{b} < \texttt{a}$.
-  \item \textbf{Rinomina in ranghi:} sostituendo ogni simbolo con la propria posizione
-        ($\texttt{\$} \to 1$, $\texttt{n} \to 2$, $\texttt{b} \to 3$, $\texttt{a} \to 4$), la
-        stringa \texttt{"banana\$"} diventa il vettore intero \texttt{[3, 4, 2, 4, 2, 4, 1]}.
-  \item \textbf{Suffix array e BWT segreta:} \texttt{divsufsort} ordina il vettore dei ranghi
-        con il normale operatore $<$ e restituisce
-        $\text{SA} = [6, 4, 2, 0, 5, 3, 1]$, corrispondente ai suffissi ordinati
-        \texttt{\$}, \texttt{na\$}, \texttt{nana\$}, \texttt{banana\$}, \texttt{a\$},
-        \texttt{ana\$}, \texttt{anana\$}. La BWT segreta risultante è \texttt{"aaa\$nnb"},
-        ben distinta dalla BWT naturale \texttt{"annb\$aa"} che si otterrebbe passando la
-        stringa direttamente a \texttt{divsufsort}.
+        Ordinando i simboli per peso crescente si ottiene la relazione d'ordine segreta
+        $\texttt{\$} < \texttt{n} < \texttt{b} < \texttt{a}$. Una chiave diversa produce una
+        sequenza di pesi diversa e quindi un ordinamento differente.
+  \item \textbf{Rinomina in ranghi interi:} ciascun simbolo viene sostituito con la propria
+        posizione intera $1 \dots K$ nell'ordine segreto ($\texttt{\$} \to 1$,
+        $\texttt{n} \to 2$, $\texttt{b} \to 3$, $\texttt{a} \to 4$). La stringa
+        \texttt{"banana\$"} viene così riscritta nel vettore di ranghi
+        \texttt{[3, 4, 2, 4, 2, 4, 1]}. Da questo momento la chiave è interamente incorporata
+        nei numeri: confrontare due interi con il normale operatore $<$ equivale a confrontare
+        i caratteri originali secondo l'ordine segreto (ad esempio $\texttt{'n'} < \texttt{'a'}$
+        diventa $2 < 4$).
+  \item \textbf{Suffix array e BWT segreta:} \texttt{divsufsort} riceve il vettore dei ranghi
+        (come array \texttt{int32}) e lo ordina in modo del tutto standard, senza sapere che
+        esista una chiave. Restituisce $\text{SA} = [6, 4, 2, 0, 5, 3, 1]$, che corrisponde ai
+        suffissi ordinati \texttt{\$}, \texttt{na\$}, \texttt{nana\$}, \texttt{banana\$},
+        \texttt{a\$}, \texttt{ana\$}, \texttt{anana\$}. Prendendo per ogni suffisso il
+        carattere che lo precede si ottiene la BWT segreta \texttt{"aaa\$nnb"}, ben distinta
+        dalla BWT naturale \texttt{"annb\$aa"} che si otterrebbe passando la stringa originale
+        direttamente a \texttt{divsufsort}.
 \end{enumerate}
+
+Nella pipeline finale (dopo le Fasi~3 e~5), la stessa idea opera su byte senza sentinella: al
+posto di \texttt{random.seed} si deriva per ogni blocco una permutazione crittografica dei 256
+byte tramite \texttt{scrypt}, \texttt{HKDF} e \texttt{SHAKE-256}, e la rinomina diventa un
+unico accesso vettoriale su una tabella \texttt{uint8} di 256 voci.
 
 \subsection{Equivalenza, prestazioni e \emph{lazy import}}
 
@@ -167,7 +188,7 @@ in decompressione è sceso da 87~ms a 39~ms, azzerando la penalità (Tabella~\re
   \label{tab:fase1-lazy}
   \begin{tabular}{@{}lrrr@{}}
     \toprule
-    \textbf{Operazione} & \textbf{Baseline (DC3)} & \textbf{Fase 1 (import in cima)} & \textbf{Fase 1 (\emph{lazy import})} \\
+    \textbf{Operazione} & \textbf{Baseline (DC3)} & \textbf{Import in cima} & \textbf{\emph{Lazy import}} \\
     \midrule
     Compressione (somma)   & 34,4~s & 10,3~s & \textbf{10,2~s} ($3{,}4\times$) \\
     Decompressione (somma) & 14,5~s & 16,3~s & \textbf{14,2~s} \\
@@ -264,9 +285,9 @@ bit corrotti sollevava \texttt{AttributeError} anziché un errore di formato.
 \section{Fase 3: pipeline a byte, contenitore binario e validazione}
 % ===========================================================================
 
-La Fase~3 ha collegato i moduli delle Fasi~1 e~2 in un'unica pipeline in memoria
-(\texttt{src/pipeline.py}), trasformando \texttt{sbwt\_compress.py} e \texttt{decompression.py}
-in wrapper sottili compatibili con i driver di test e benchmark.
+La Fase~3 ha collegato i moduli delle Fasi~1 e~2 in un'unica pipeline in memoria definita in
+\texttt{src/pipeline.py}, trasformando gli script \texttt{sbwt\_compress.py} e
+\texttt{decompression.py} in wrapper sottili compatibili con i driver di test e benchmark.
 
 \subsection{Scelta del codificatore entropico}
 
@@ -384,11 +405,11 @@ con misure prima e dopo:
   \centering
   \small
   \caption{Impatto del costo di avvio JIT di Numba sui 17 file di testo (somma delle mediane,
-  Fase~3).}
+  Fase~3; versione corretta con cache su disco e soglia a 8~MiB).}
   \label{tab:fase3-numba}
   \begin{tabular}{@{}lrrr@{}}
     \toprule
-    \textbf{Tempo totale (wall)} & \textbf{Senza Numba} & \textbf{Numba (prima)} & \textbf{Numba (soglia 8~MiB + cache)} \\
+    \textbf{Tempo totale (wall)} & \textbf{Senza Numba} & \textbf{Numba (prima)} & \textbf{Numba (corretto)} \\
     \midrule
     Compressione   & 3,95~s & 13,14~s & \textbf{3,64~s} \\
     Decompressione & 4,11~s & 13,51~s & \textbf{3,87~s} \\
@@ -418,11 +439,11 @@ i codici canonici si sovrappongono, se è inferiore a~1 esistono sequenze di bit
     \toprule
     \textbf{Stadio} & \textbf{Controllo applicato} & \textbf{Minaccia mitigata} \\
     \midrule
-    Contenitore & Magic, versione, lunghezze e coerenza incrociata dei campi & File troncati, allungati o header falsificati \\
-    Tabella Huffman & Simboli ammessi, lunghezze in $[1,64]$, uguaglianza di Kraft, nessun duplicato & Codici sovrapposti o albero incompleto \\
-    Flusso Huffman & Bit sufficienti, nessun byte in eccesso, padding finale a zero & Payload troncato o esteso \\
-    Zero-RLE & Limite su \texttt{original\_size} verificato \emph{prima} dell'allocazione & \emph{Decompression bomb} (es.\ 60 \texttt{RUNB} $\approx 2^{61}$ zeri) \\
-    MTF (Numba) & Ranghi controllati in $[0, \text{len}(\text{dict})-1]$ & Letture fuori dai limiti nel kernel compilato \\
+    Contenitore & Magic, versione, lunghezze e coerenza incrociata dei campi & File troncati, allungati o header falsificati \\ \addlinespace[3pt]
+    Tabella Huffman & Simboli ammessi, lunghezze in $[1,64]$, uguaglianza di Kraft, nessun duplicato & Codici sovrapposti o albero incompleto \\ \addlinespace[3pt]
+    Flusso Huffman & Bit sufficienti, nessun byte in eccesso, padding finale a zero & Payload troncato o esteso \\ \addlinespace[3pt]
+    Zero-RLE & Limite su \texttt{original\_size} verificato \emph{prima} dell'allocazione & \emph{Decompression bomb} (es.\ 60 \texttt{RUNB} $\approx 2^{61}$ zeri) \\ \addlinespace[3pt]
+    MTF (Numba) & Ranghi controllati in $[0, \text{len}(\text{dict})-1]$ & Letture fuori dai limiti nel kernel compilato \\ \addlinespace[3pt]
     bMTF & Dimensione blocco $\ge 10\text{ KiB}$ & Rallentamento artificioso della decodifica \\
     \bottomrule
   \end{tabular}
@@ -504,7 +525,7 @@ $L = \min(\text{max\_len}, 10)$ sui flussi maggiori); solo per codici più lungh
 tabella rimanda alla via lenta sull'albero canonico.
 
 La lettura avviene a blocchi di byte con accumulatore intero mascherato a ogni simbolo
-consumato (\texttt{bit\_accum \&= (1 << bits\_in\_accum) - 1}), eliminando il rischio di
+consumato (\texttt{bit\_accum \&= (1 <{}< bits\_in\_accum) - 1}), eliminando il rischio di
 crescita quadratica già incontrato nel \texttt{BitWriter}. Tutti i vincoli difensivi restano
 attivi: validazione a monte delle lunghezze, gestione del singolo simbolo, controllo che il
 codice letto a fine flusso non superi i bit residui effettivi e verifica che i bit di padding
@@ -596,6 +617,7 @@ a partire dalle $m$ già note (Figura~\ref{fig:pointer-jumping}):
   \label{fig:pointer-jumping}
 \end{figure}
 
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 rows = np.empty(n, dtype=index_type)   # int32 se n < 2^31
 rows[0] = primary_index
@@ -609,6 +631,7 @@ while known < n:
         jump = jump[jump]              # LF^m -> LF^(2m)
 return symbols[rows[::-1]].tobytes()
 \end{lstlisting}
+\end{minipage}
 
 Bastano $\lceil \log_2 n \rceil \approx 20$ operazioni C dentro NumPy per un blocco da 900~KiB.
 Usando indici \texttt{int32} (quando $n < 2^{31}$) e liberando subito gli array temporanei

@@ -27,19 +27,19 @@
 \contentsline {subsection}{\numberline {4.1.2}Equivalenza, prestazioni e \emph {lazy import}}{14}{subsection.4.1.2}%
 \contentsline {section}{\numberline {4.2}Fase 2: riscrittura degli stadi post-BWT su simboli interi}{15}{section.4.2}%
 \contentsline {paragraph}{Bug critici individuati e risolti.}{16}{section*.8}%
-\contentsline {section}{\numberline {4.3}Fase 3: pipeline a byte, contenitore binario e validazione}{16}{section.4.3}%
+\contentsline {section}{\numberline {4.3}Fase 3: pipeline a byte, contenitore binario e validazione}{17}{section.4.3}%
 \contentsline {subsection}{\numberline {4.3.1}Scelta del codificatore entropico}{17}{subsection.4.3.1}%
 \contentsline {subsection}{\numberline {4.3.2}BWT su byte, alfabeto fisso e contenitore binario}{17}{subsection.4.3.2}%
 \contentsline {subsection}{\numberline {4.3.3}Sfide operative emerse dall'integrazione}{18}{subsection.4.3.3}%
 \contentsline {subsection}{\numberline {4.3.4}Validazione difensiva in decompressione}{19}{subsection.4.3.4}%
-\contentsline {subsection}{\numberline {4.3.5}Misure intermedie della Fase 3}{19}{subsection.4.3.5}%
+\contentsline {subsection}{\numberline {4.3.5}Misure intermedie della Fase 3}{20}{subsection.4.3.5}%
 \contentsline {section}{\numberline {4.4}Fase 4: ottimizzazione della decompressione}{20}{section.4.4}%
 \contentsline {subsection}{\numberline {4.4.1}Stadio 1: decodifica Huffman a tabella di lookup}{20}{subsection.4.4.1}%
-\contentsline {subsection}{\numberline {4.4.2}Stadio 2: BWT inversa vettoriale e \emph {pointer jumping}}{20}{subsection.4.4.2}%
-\contentsline {paragraph}{Passo A -- Mappa LF vettoriale in NumPy.}{20}{section*.14}%
+\contentsline {subsection}{\numberline {4.4.2}Stadio 2: BWT inversa vettoriale e \emph {pointer jumping}}{21}{subsection.4.4.2}%
+\contentsline {paragraph}{Passo A -- Mappa LF vettoriale in NumPy.}{21}{section*.14}%
 \contentsline {paragraph}{Passo B -- Attraversamento tramite \emph {pointer jumping}.}{21}{section*.15}%
 \contentsline {subsection}{\numberline {4.4.3}Stadio 3: MTF inversa su \texttt {bytearray}}{22}{subsection.4.4.3}%
-\contentsline {subsection}{\numberline {4.4.4}Bilancio della Fase 4 e riepilogo intermedio (Fasi 0--4)}{22}{subsection.4.4.4}%
+\contentsline {subsection}{\numberline {4.4.4}Bilancio della Fase 4 e riepilogo intermedio (Fasi 0--4)}{23}{subsection.4.4.4}%
 \contentsline {chapter}{\numberline {5}Rafforzamento Crittografico (Fase 5)}{24}{chapter.5}%
 \contentsline {section}{\numberline {5.1}Modello di attaccante e vulnerabilità eliminate}{24}{section.5.1}%
 \contentsline {section}{\numberline {5.2}Gerarchia delle chiavi e derivazione}{25}{section.5.2}%

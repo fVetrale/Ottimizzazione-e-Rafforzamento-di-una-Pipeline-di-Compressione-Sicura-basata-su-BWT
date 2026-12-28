@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.11.17)  28 DEC 2026 11:20
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.11.17)  28 DEC 2026 12:04
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -854,27 +854,12 @@ LaTeX Font Info:    External font `lmex10' loaded for size
 (Font)              <9> on input line 46.
 [13
 
-]
+] [14]
 LaTeX Font Info:    Font shape `T1/lmtt/bx/n' in size <10> not available
-(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 136.
- [14]
-Overfull \hbox (6.77628pt too wide) in paragraph at lines 168--176
- [][] 
- []
-
-[15]
-Overfull \hbox (15.76952pt too wide) in paragraph at lines 267--270
-\T1/lmr/m/n/10.95 (-20) La Fa-se 3 ha col-le-ga-to i mo-du-li del-le Fa-si 1 e 2 in un'u-ni-ca pi-pe-li-ne in me-mo-ria (\T1/lmtt/m/n/10.95 src/pipeline.py\T1/lmr/m/n/10.95 (-20) ),
- []
-
-[16] [17]
-Overfull \hbox (2.73705pt too wide) in paragraph at lines 389--397
- [][] 
- []
-
-[18] [19] [20] [21]
+(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 157.
+ [15] [16] [17] [18] [19] [20] [21]
 LaTeX Font Info:    Font shape `T1/lmtt/bx/n' in size <12> not available
-(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 641.
+(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 664.
  [22]) (./capitoli/cap5_hardening.tex [23]
 Capitolo 5.
 [24
@@ -884,23 +869,23 @@ Capitolo 6.
 [27
 
 ] [28]
-<immagini/01_dimensione_compressa.png, id=594, 930.5967pt x 370.5042pt>
+<immagini/01_dimensione_compressa.png, id=595, 930.5967pt x 370.5042pt>
 File: immagini/01_dimensione_compressa.png Graphic file (type png)
 <use immagini/01_dimensione_compressa.png>
 Package pdftex.def Info: immagini/01_dimensione_compressa.png  used on input line 105.
 (pdftex.def)             Requested size: 438.17227pt x 174.44792pt.
-<immagini/02_tempi_compressione_decompressione.png, id=597, 914.2155pt x 370.986pt>
+<immagini/02_tempi_compressione_decompressione.png, id=598, 914.2155pt x 370.986pt>
 File: immagini/02_tempi_compressione_decompressione.png Graphic file (type png)
 <use immagini/02_tempi_compressione_decompressione.png>
 Package pdftex.def Info: immagini/02_tempi_compressione_decompressione.png  used on input line 124.
 (pdftex.def)             Requested size: 438.17227pt x 177.81085pt.
  [29 <./immagini/01_dimensione_compressa.png> <./immagini/02_tempi_compressione_decompressione.png>]
-<immagini/03_breakdown_stadi_17_testi.png, id=608, 966.009pt x 355.8093pt>
+<immagini/03_breakdown_stadi_17_testi.png, id=609, 966.009pt x 355.8093pt>
 File: immagini/03_breakdown_stadi_17_testi.png Graphic file (type png)
 <use immagini/03_breakdown_stadi_17_testi.png>
 Package pdftex.def Info: immagini/03_breakdown_stadi_17_testi.png  used on input line 138.
 (pdftex.def)             Requested size: 438.17227pt x 161.38855pt.
-<immagini/04_copertura_e_memoria.png, id=611, 913.9746pt x 355.8093pt>
+<immagini/04_copertura_e_memoria.png, id=612, 913.9746pt x 355.8093pt>
 File: immagini/04_copertura_e_memoria.png Graphic file (type png)
 <use immagini/04_copertura_e_memoria.png>
 Package pdftex.def Info: immagini/04_copertura_e_memoria.png  used on input line 156.
@@ -936,17 +921,17 @@ Package rerunfilecheck Info: File `main.out' has not changed.
  ) 
 Here is how much of TeX's memory you used:
  30724 strings out of 469503
- 564281 string characters out of 5469595
- 1245022 words of memory out of 5000000
+ 564279 string characters out of 5469595
+ 1233022 words of memory out of 5000000
  58295 multiletter control sequences out of 15000+600000
  770260 words of font info for 304 fonts, out of 8000000 for 9000
  14 hyphenation exceptions out of 8191
- 84i,14n,94p,1116b,1334s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 84i,14n,94p,1116b,1390s stack positions out of 10000i,1000n,20000p,200000b,200000s
 </usr/share/texmf/fonts/type1/public/lm/lmbx10.pfb></usr/share/texmf/fonts/type1/public/lm/lmbx12.pfb></usr/share/texmf/fonts/type1/public/lm/lmbx9.pfb></usr/share/texmf/fonts/type1/public/lm/lmbxi10.pfb></usr/share/texmf/fonts/type1/public/lm/lmex10.pfb></usr/share/texmf/fonts/type1/public/lm/lmmi10.pfb></usr/share/texmf/fonts/type1/public/lm/lmmi6.pfb></usr/share/texmf/fonts/type1/public/lm/lmmi8.pfb></usr/share/texmf/fonts/type1/public/lm/lmmi9.pfb></usr/share/texmf/fonts/type1/public/lm/lmr10.pfb></usr/share/texmf/fonts/type1/public/lm/lmr12.pfb></usr/share/texmf/fonts/type1/public/lm/lmr6.pfb></usr/share/texmf/fonts/type1/public/lm/lmr7.pfb></usr/share/texmf/fonts/type1/public/lm/lmr8.pfb></usr/share/texmf/fonts/type1/public/lm/lmr9.pfb></usr/share/texmf/fonts/type1/public/lm/lmri10.pfb></usr/share/texmf/fonts/type1/public/lm/lmsy10.pfb></usr/share/texmf/fonts/type1/public/lm/lmsy8.pfb></usr/share/texmf/fonts/type1/public/lm/lmsy9.pfb></usr/share/texmf/fonts/type1/public/lm/lmtk10.pfb></usr/share/texmf/fonts/type1/public/lm/lmtt10.pfb></usr/share/texmf/fonts/type1/public/lm/lmtt9.pfb></usr/share/texmf/fonts/type1/public/lm/lmtti10.pfb>
-Output written on main.pdf (37 pages, 1595714 bytes).
+Output written on main.pdf (37 pages, 1597306 bytes).
 PDF statistics:
- 818 PDF objects out of 1000 (max. 8388607)
- 712 compressed objects within 8 object streams
+ 819 PDF objects out of 1000 (max. 8388607)
+ 713 compressed objects within 8 object streams
  193 named destinations out of 1000 (max. 500000)
  79310 words of extra memory for PDF output out of 89155 (max. 10000000)
 

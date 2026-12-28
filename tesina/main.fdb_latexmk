@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1798453208.63761 "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" "main.pdf" "main" 1798453210.54374 0
+["pdflatex"] 1798455856.56391 "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" "main.pdf" "main" 1798455858.60746 0
   "/etc/texmf/web2c/texmf.cnf" 1794911976.18381 475 c0e671620eb5563b2130f56340a5fde8 ""
   "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" 1798451193.21162 6600 f1abbe79d3aa3b402406d11358dda03a ""
   "/usr/share/texlive/texmf-dist/fonts/map/fontname/texfonts.map" 1577235249 3524 cb3e574dea2d1052e39280babc910dc8 ""
@@ -243,7 +243,7 @@
   "capitoli/cap1_introduzione.tex" 1798451193.19687 7460 cca08a88c31f947a6324276d83924e79 ""
   "capitoli/cap2_stato_arte.tex" 1798452008.37745 9720 14a5ef233f6487c220063d568b3b3a89 ""
   "capitoli/cap3_algoritmi_librerie.tex" 1798451193.19724 9153 7f6a9d01e816e9f7ec7d5ca5685a8096 ""
-  "capitoli/cap4_ottimizzazione.tex" 1798453206.38782 40958 34bf8baff819cac039e841e89b5a4ff9 ""
+  "capitoli/cap4_ottimizzazione.tex" 1798455856.34422 42814 80a52ed71caacedae7eede997b50bbbb ""
   "capitoli/cap5_hardening.tex" 1798451193.19762 11215 a45ed0bb86f016322dccc2974ab23a76 ""
   "capitoli/cap6_risultati.tex" 1798451193.19774 11341 8f396ffc7b8a902db60326dbf6787f39 ""
   "capitoli/cap7_conclusioni.tex" 1798451193.19783 4829 4c41cda64afc1b7120717798b77ffd47 ""
@@ -252,10 +252,10 @@
   "immagini/03_breakdown_stadi_17_testi.png" 1796639915.33476 232278 714b6a7c885d8c9cbe700c95c24693bf ""
   "immagini/04_copertura_e_memoria.png" 1796639915.33492 281929 a1d34da8af05cb2eb92d77748ebbb38a ""
   "immagini/logo_unisa.png" 1796640064.55147 113839 bf4cf177eac4219ef6c108049cbf45ae ""
-  "main.aux" 1798453210.47276 20415 4aa2f7a5c99a7884d80cbe3415b8fda8 "pdflatex"
-  "main.out" 1798453210.47476 14206 750cca3f178da534ef1adb4f680b6383 "pdflatex"
+  "main.aux" 1798455858.54022 20525 0a291aedb5f51cabb82e33a241b4b03e "pdflatex"
+  "main.out" 1798455858.54222 14206 750cca3f178da534ef1adb4f680b6383 "pdflatex"
   "main.tex" 1798451193.21162 6600 f1abbe79d3aa3b402406d11358dda03a ""
-  "main.toc" 1798453210.47493 5846 035ed8bebf99082b29edad3329744b3f "pdflatex"
+  "main.toc" 1798455858.54324 5846 d1f0c371e8b781e8ea089c024f1ebee2 "pdflatex"
   (generated)
   "main.aux"
   "main.log"
