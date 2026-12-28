@@ -1,0 +1,146 @@
+\chapter{Stato dell'arte}
+\label{cap:stato-arte}
+
+Questo capitolo inquadra il lavoro nella letteratura di riferimento. Vengono richiamati i
+risultati principali sulla compressione basata sulla BWT e sulla costruzione del suffix array,
+gli schemi che integrano compressione e cifratura insieme alle relative analisi di sicurezza,
+le fughe di informazione dovute alla compressione, le primitive crittografiche standard e le
+strutture di indicizzazione compressa. Il capitolo si chiude con un confronto sintetico che
+colloca il nostro schema rispetto alle alternative.
+
+\section{Compressione basata sulla Burrows--Wheeler Transform}
+
+La BWT è stata proposta da Burrows e Wheeler nel 1994~\cite{burrows1994} come trasformata
+reversibile per blocchi che, ordinando le rotazioni cicliche del testo, avvicina i simboli che
+condividono lo stesso contesto destro. Lo schema originale prevedeva già la catena oggi
+classica BWT $\rightarrow$ MTF $\rightarrow$ codifica entropica, ottenendo rapporti di
+compressione vicini ai metodi statistici di tipo PPM con velocità paragonabili ai compressori
+a dizionario della famiglia Lempel--Ziv. Fenwick~\cite{fenwick1996} ne ha analizzato in
+dettaglio il funzionamento e ha proposto miglioramenti agli stadi successivi, mentre
+\texttt{bzip2}~\cite{seward_bzip2} ha reso la catena BWT + MTF + Zero-RLE + Huffman lo standard
+di fatto, adottato anche come termine di paragone nel presente lavoro.
+
+La ricerca successiva si è concentrata soprattutto sul cosiddetto \emph{secondo stadio}, cioè
+sulla trasformazione che segue la BWT. Deorowicz~\cite{deorowicz2002} ha introdotto il
+\emph{Weighted Frequency Count} (WFC), che classifica i simboli combinando frequenza e recenza
+delle occorrenze anziché la sola recenza come la MTF; Abel~\cite{abel2010} ha confrontato in
+modo sistematico le alternative alla MTF (WFC, \emph{Distance Coding}, \emph{Incremental
+Frequency Count}) e le relative strategie di codifica entropica. Tra i compressori moderni,
+\texttt{libbsc}~\cite{grebnov_libbsc} combina varianti della BWT con codificatori adattivi
+(\emph{QLFC}) e accelerazione multi-thread e GPU. Il nostro progetto mantiene volutamente la
+MTF per blocchi, poiché è lo stadio su cui si fonda la componente di sicurezza dello schema di
+Zeng et~al.~\cite{zeng2018}.
+
+\section{Costruzione del suffix array}
+
+Il costo della BWT è dominato dalla costruzione del suffix array, introdotto da Manber e
+Myers~\cite{manber1993} come alternativa compatta all'albero dei suffissi e costruito in tempo
+$\mathcal{O}(n \log n)$ per raddoppio dei prefissi. La rassegna di Puglisi, Smyth e
+Turpin~\cite{puglisi2007} classifica gli algoritmi successivi in tre famiglie: a
+\emph{raddoppio dei prefissi}, \emph{ricorsivi} e a \emph{ordinamento indotto}. Alla famiglia
+ricorsiva appartiene DC3 (o \emph{skew})~\cite{karkkainen2006}, primo algoritmo lineare
+semplice da implementare, adottato dal lavoro precedente~\cite{sassogiella2026}. All'ordinamento
+indotto appartengono SA-IS di Nong, Zhang e Chan~\cite{nong2011}, lineare e molto parco in
+memoria, e \texttt{libdivsufsort}~\cite{mori_divsufsort}, che pur avendo un caso pessimo
+$\mathcal{O}(n \log n)$ risulta in pratica tra le implementazioni più veloci grazie
+all'elevata località di accesso alla memoria.
+
+La letteratura mostra quindi che la complessità asintotica non basta a determinare le
+prestazioni reali: costanti, uso della cache e linguaggio di implementazione pesano quanto
+l'ordine di crescita. Questa osservazione motiva la scelta della Fase~1 di sostituire DC3 in
+Python puro con \texttt{libdivsufsort}, preservando l'ordine segreto della sBWT tramite rinomina
+dei simboli (Capitolo~\ref{cap:ottimizzazione}).
+
+\section{Compressione e cifratura congiunte}
+
+L'approccio standard alla protezione di dati compressi è \emph{comprimere e poi cifrare}: la
+cifratura produce un output statisticamente indistinguibile da rumore e quindi non più
+comprimibile, mentre l'ordine inverso conserva la sicurezza del cifrario ma annulla la
+compressione. Per ridurre il costo complessivo, numerosi lavori hanno proposto di integrare la
+riservatezza direttamente nello stadio di compressione, rendendone alcuni parametri dipendenti
+da una chiave segreta.
+
+Wu e Kuo~\cite{wu2005} hanno proposto la cifratura tramite \emph{Multiple Huffman Tables}
+(MHT), in cui la sequenza di tabelle di Huffman utilizzate è scelta da una chiave. Grangetto,
+Magli e Olmo~\cite{grangetto2006} e Kim, Wen e Villasenor~\cite{kim2007} hanno applicato la stessa
+idea alla codifica aritmetica, randomizzando rispettivamente l'ordine degli intervalli e la loro
+suddivisione. Questi schemi hanno costo aggiuntivo trascurabile e lasciano invariata la
+compressione, ma la loro sicurezza è stata spesso ridimensionata dalla crittoanalisi
+successiva: Jakimoski e Subbalakshmi~\cite{jakimoski2008}, ad esempio, hanno mostrato attacchi
+pratici a testo in chiaro noto e scelto contro lo schema MHT, capaci di recuperare la chiave con
+un numero limitato di interrogazioni.
+
+Nel contesto della BWT, Zeng et~al.~\cite{zeng2018} hanno proposto la combinazione di
+\emph{Scrambled BWT} e \emph{Blocky MTF}, in cui sia l'ordinamento dei suffissi sia i dizionari
+MTF dipendono da permutazioni segrete, e hanno mostrato che lo schema consente anche la ricerca
+di pattern sui dati protetti. La lezione comune di questa linea di ricerca è che la sicurezza di
+uno schema congiunto non può fondarsi sulla sola segretezza dei parametri: occorrono generatori
+crittografici, chiavi indipendenti e un modello di attaccante esplicito. Su questi aspetti si
+concentra la Fase~5 (Capitolo~\ref{cap:hardening}).
+
+\section{Fughe di informazione dovute alla compressione}
+
+Anche quando la cifratura è corretta, la compressione può far trapelare informazioni attraverso
+la \emph{lunghezza} del risultato. Kelsey~\cite{kelsey2002} ha formalizzato per primo questo
+canale laterale, mostrando che un attaccante capace di osservare la dimensione dei messaggi
+compressi e cifrati, e di influenzarne parzialmente il contenuto, può dedurre porzioni del
+testo in chiaro. Gli attacchi CRIME~\cite{crime2012} e BREACH~\cite{breach2013} hanno reso
+concreto il rischio contro HTTPS, ricostruendo cookie di sessione e token anti-CSRF
+rispettivamente dalla compressione TLS e da quella HTTP. Il problema è intrinseco a qualunque
+schema senza perdita, incluso il nostro, e viene perciò dichiarato tra le limitazioni nel
+Capitolo~\ref{cap:conclusioni}.
+
+\section{Primitive standard per chiavi e autenticazione}
+
+Per derivare chiavi da password, PBKDF2~\cite{rfc8018} applica iterativamente una funzione
+pseudocasuale con \emph{salt}; bcrypt~\cite{provos1999} ha introdotto un fattore di costo
+regolabile nel tempo; scrypt~\cite{percival2009,rfc7914} ha aggiunto la \emph{memory-hardness},
+rendendo costosi gli attacchi su hardware dedicato (GPU, FPGA, ASIC); Argon2~\cite{rfc9106},
+vincitore della \emph{Password Hashing Competition}, ne rappresenta l'evoluzione più recente.
+Sul fronte dell'integrità, Bellare e Namprempre~\cite{bellare2000} hanno dimostrato che, tra le
+composizioni generiche di cifratura e MAC, solo \emph{Encrypt-then-MAC} garantisce in generale
+sia riservatezza sia integrità del testo cifrato; Rogaway~\cite{rogaway2002} ha poi formalizzato
+gli schemi AEAD, che autenticano anche dati associati non cifrati come l'header di un file.
+Le nostre scelte (scrypt, HKDF e HMAC-SHA256 in configurazione \emph{Encrypt-then-MAC} esteso
+all'header) seguono direttamente queste indicazioni.
+
+\section{Ricerca su testo compresso}
+
+La BWT è alla base anche degli \emph{indici compressi}. L'FM-index di Ferragina e
+Manzini~\cite{ferragina2000} consente di contare e localizzare le occorrenze di un pattern
+direttamente sulla BWT del testo, occupando uno spazio vicino a quello del testo compresso.
+Lo schema di Zeng et~al.~\cite{zeng2018} estende questa idea al caso protetto, permettendo a chi
+conosce la chiave di effettuare ricerche senza decomprimere l'intero file. Nel nostro lavoro
+questa funzionalità non è stata implementata, ma la struttura a blocchi con indice primario
+esplicito la rende compatibile con estensioni future.
+
+\section{Posizionamento del presente lavoro}
+
+La Tabella~\ref{tab:stato-arte} confronta in modo qualitativo le principali famiglie di schemi
+discusse. Il nostro contributo non introduce un nuovo schema teorico: rende lo schema sBWT +
+bMTF \emph{praticamente utilizzabile}, con prestazioni vicine a \texttt{bzip2}, e ne sostituisce
+le componenti improvvisate con primitive standard e autenticazione, dichiarando apertamente i
+limiti che restano.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Confronto qualitativo tra famiglie di schemi di compressione sicura.}
+  \label{tab:stato-arte}
+  \begin{tabular}{@{}p{3.6cm}p{2.6cm}p{3.6cm}p{1.6cm}@{}}
+    \toprule
+    \textbf{Schema} & \textbf{Compressione} & \textbf{Riservatezza} & \textbf{Integrità} \\
+    \midrule
+    Comprimi, poi cifra (es.\ \texttt{bzip2} + AES-GCM)
+      & ottima & standard, dimostrata & sì \\
+    Huffman con tabelle multiple~\cite{wu2005}
+      & invariata & violata da attacchi CPA~\cite{jakimoski2008} & no \\
+    Codifica aritmetica con chiave~\cite{grangetto2006,kim2007}
+      & quasi invariata & debole o da valutare caso per caso & no \\
+    sBWT + bMTF ereditata~\cite{zeng2018,sassogiella2026}
+      & $+78\%$ vs \texttt{bzip2} & PRNG non crittografico, chiave unica & no \\
+    \textbf{Questo lavoro}
+      & $+9\%$ vs \texttt{bzip2} & permutazioni da \texttt{SHAKE-256} per blocco, limiti dichiarati & sì (EtM) \\
+    \bottomrule
+  \end{tabular}
+\end{table}

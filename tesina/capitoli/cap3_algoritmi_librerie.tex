@@ -1,4 +1,5 @@
 \chapter{Algoritmi, Primitive e Librerie utilizzati}
+\label{cap:algoritmi}
 
 Questo capitolo presenta gli algoritmi di trasformazione e codifica, le primitive crittografiche
 standard introdotte nella Fase~5 e lo stack software adottato nel progetto, motivando le scelte
@@ -24,7 +25,7 @@ Dal punto di vista computazionale, il calcolo della BWT si riduce alla costruzio
 \emph{Suffix Array} (SA), ovvero l'array delle posizioni iniziali dei suffissi ordinati. Nella
 versione precedente del progetto il suffix array veniva calcolato tramite l'algoritmo lineare
 DC3~\cite{karkkainen2006} implementato in Python puro. In questo lavoro, come descritto nel
-Capitolo~3, la costruzione del suffix array viene affidata alla libreria C
+Capitolo~\ref{cap:ottimizzazione}, la costruzione del suffix array viene affidata alla libreria C
 \texttt{libdivsufsort}~\cite{mori_divsufsort}, basata su ordinamento indotto dei suffissi di
 tipo~B*, che opera in tempo $\mathcal{O}(n \log n)$ nel caso pessimo ma raggiunge in pratica
 prestazioni lineari e un'elevatissima località di cache.
