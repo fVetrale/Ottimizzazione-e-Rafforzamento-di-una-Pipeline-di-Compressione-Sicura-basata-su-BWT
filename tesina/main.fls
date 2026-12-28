@@ -445,6 +445,7 @@ INPUT ./capitoli/cap5_hardening.tex
 INPUT ./capitoli/cap5_hardening.tex
 INPUT ./capitoli/cap5_hardening.tex
 INPUT capitoli/cap5_hardening.tex
+INPUT /usr/share/texmf/fonts/tfm/public/lm/ec-lmri9.tfm
 INPUT /usr/share/texmf/fonts/tfm/public/lm/ec-lmbxi10.tfm
 INPUT ./capitoli/cap6_risultati.tex
 INPUT ./capitoli/cap6_risultati.tex
@@ -500,6 +501,7 @@ INPUT /usr/share/texmf/fonts/type1/public/lm/lmr7.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmr8.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmr9.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmri10.pfb
+INPUT /usr/share/texmf/fonts/type1/public/lm/lmri9.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmsy10.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmsy8.pfb
 INPUT /usr/share/texmf/fonts/type1/public/lm/lmsy9.pfb

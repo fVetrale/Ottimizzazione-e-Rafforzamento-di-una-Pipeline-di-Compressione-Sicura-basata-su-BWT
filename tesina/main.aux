@@ -139,43 +139,62 @@
 \@writefile{lot}{\addvspace {10\p@ }}
 \newlabel{cap:hardening}{{5}{24}{Rafforzamento Crittografico (Fase 5)}{chapter.5}{}}
 \@writefile{toc}{\contentsline {section}{\numberline {5.1}Modello di attaccante e vulnerabilità eliminate}{24}{section.5.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {5.1}{\ignorespaces Sintesi delle debolezze eliminate nella Fase~5, contromisure introdotte e relativa verifica.}}{25}{table.caption.20}\protected@file@percent }
+\newlabel{tab:fase5-prima-dopo}{{5.1}{25}{Sintesi delle debolezze eliminate nella Fase~5, contromisure introdotte e relativa verifica}{table.caption.20}{}}
 \@writefile{toc}{\contentsline {section}{\numberline {5.2}Gerarchia delle chiavi e derivazione}{25}{section.5.2}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {5.1}{\ignorespaces Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5.}}{25}{figure.caption.20}\protected@file@percent }
-\newlabel{fig:gerarchia-chiavi}{{5.1}{25}{Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5}{figure.caption.20}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {5.3}Permutazioni indipendenti per blocco e impatto prestazionale}{25}{section.5.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {5.4}Formato autenticato v3 (\emph  {Encrypt-then-MAC})}{26}{section.5.4}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {5.2}{\ignorespaces Layout binario del contenitore autenticato v3 (\emph  {Encrypt-then-MAC}).}}{26}{figure.caption.21}\protected@file@percent }
-\newlabel{fig:formato-v3}{{5.2}{26}{Layout binario del contenitore autenticato v3 (\emph {Encrypt-then-MAC})}{figure.caption.21}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {5.5}Validazione difensiva post-tag contro file ostili}{26}{section.5.5}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5.1}{\ignorespaces Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5.}}{26}{figure.caption.21}\protected@file@percent }
+\newlabel{fig:gerarchia-chiavi}{{5.1}{26}{Gerarchia di derivazione delle chiavi e separazione dei domini nella Fase~5}{figure.caption.21}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5.3}Permutazioni senza bias e trasformate esplicite}{26}{section.5.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3.1}\emph  {Fisher--Yates} su \texttt  {SHAKE-256} e rimozione del \emph  {modulo bias}}{26}{subsection.5.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3.2}Separazione delle trasformate e guadagno prestazionale}{26}{subsection.5.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5.4}Formato autenticato v3 (\emph  {Encrypt-then-MAC})}{27}{section.5.4}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5.2}{\ignorespaces Layout binario del contenitore autenticato v3 (\emph  {Encrypt-then-MAC}).}}{27}{figure.caption.22}\protected@file@percent }
+\newlabel{fig:formato-v3}{{5.2}{27}{Layout binario del contenitore autenticato v3 (\emph {Encrypt-then-MAC})}{figure.caption.22}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5.2}{\ignorespaces Struttura dei campi del contenitore v3 e copertura del tag \texttt  {HMAC-SHA256}.}}{27}{table.caption.23}\protected@file@percent }
+\newlabel{tab:fase5-v3-campi}{{5.2}{27}{Struttura dei campi del contenitore v3 e copertura del tag \texttt {HMAC-SHA256}}{table.caption.23}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5.3}{\ignorespaces Flusso decisionale \emph  {verify-first} in decompressione (formato v3).}}{28}{figure.caption.24}\protected@file@percent }
+\newlabel{fig:flusso-verify-first}{{5.3}{28}{Flusso decisionale \emph {verify-first} in decompressione (formato v3)}{figure.caption.24}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5.5}Validazione difensiva post-tag contro file ostili}{28}{section.5.5}\protected@file@percent }
+\newlabel{sec:fase5-post-tag}{{5.5}{28}{Validazione difensiva post-tag contro file ostili}{section.5.5}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5.6}Verifica dell'hardening e \emph  {mutation testing}}{29}{section.5.6}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {5.3}{\ignorespaces Copertura dei requisiti di hardening nella suite di test della Fase~5.}}{29}{table.caption.25}\protected@file@percent }
+\newlabel{tab:fase5-matrice-test}{{5.3}{29}{Copertura dei requisiti di hardening nella suite di test della Fase~5}{table.caption.25}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5.4}{\ignorespaces Risultati del \emph  {mutation testing} eseguito sui quattro step della Fase~5.}}{30}{table.caption.26}\protected@file@percent }
+\newlabel{tab:fase5-mutazioni}{{5.4}{30}{Risultati del \emph {mutation testing} eseguito sui quattro step della Fase~5}{table.caption.26}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5.7}Costo dell'hardening: confronto Fase~4 vs Fase~5}{30}{section.5.7}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {5.5}{\ignorespaces Impatto prestazionale della Fase~5 rispetto alla fine della Fase~4 sui 25 file di Canterbury e Calgary (somma delle mediane).}}{30}{table.caption.27}\protected@file@percent }
+\newlabel{tab:fase5-costo}{{5.5}{30}{Impatto prestazionale della Fase~5 rispetto alla fine della Fase~4 sui 25 file di Canterbury e Calgary (somma delle mediane)}{table.caption.27}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5.6}{\ignorespaces Overhead analitico del contenitore v3 e incidenza del tag \texttt  {HMAC-SHA256} su quattro file rappresentativi.}}{30}{table.caption.28}\protected@file@percent }
+\newlabel{tab:fase5-overhead}{{5.6}{30}{Overhead analitico del contenitore v3 e incidenza del tag \texttt {HMAC-SHA256} su quattro file rappresentativi}{table.caption.28}{}}
 \citation{corpora}
-\@writefile{toc}{\contentsline {chapter}{\numberline {6}Verifica, Testing e Risultati Sperimentali}{27}{chapter.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {chapter}{\numberline {6}Verifica, Testing e Risultati Sperimentali}{31}{chapter.6}\protected@file@percent }
 \@writefile{lof}{\addvspace {10\p@ }}
 \@writefile{lot}{\addvspace {10\p@ }}
-\newlabel{cap:risultati}{{6}{27}{Verifica, Testing e Risultati Sperimentali}{chapter.6}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {6.1}Ambiente di esecuzione, dataset e protocollo di misura}{27}{section.6.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {6.2}Strategia di verifica e \emph  {mutation testing}}{27}{section.6.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {6.3}Analisi dei risultati sperimentali}{28}{section.6.3}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {6.1}{\ignorespaces Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB).}}{28}{table.caption.22}\protected@file@percent }
-\newlabel{tab:confronto-globale}{{6.1}{28}{Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB)}{table.caption.22}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.1}Dimensione compressa ed efficienza rispetto a \texttt  {bzip2 -9}}{28}{subsection.6.3.1}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {6.1}{\ignorespaces Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt  {bzip2 -9}.}}{29}{figure.caption.23}\protected@file@percent }
-\newlabel{fig:dimensione}{{6.1}{29}{Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt {bzip2 -9}}{figure.caption.23}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.2}Tempi di esecuzione, costo della KDF e breakdown per stadio}{29}{subsection.6.3.2}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {6.2}{\ignorespaces Tempi \emph  {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt  {scrypt}.}}{29}{figure.caption.24}\protected@file@percent }
-\newlabel{fig:tempi}{{6.2}{29}{Tempi \emph {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt {scrypt}}{figure.caption.24}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {6.3}{\ignorespaces Distribuzione del tempo interno per singolo stadio sui 17 file di testo.}}{30}{figure.caption.25}\protected@file@percent }
-\newlabel{fig:breakdown}{{6.3}{30}{Distribuzione del tempo interno per singolo stadio sui 17 file di testo}{figure.caption.25}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.3}Copertura universale, memoria e confronto sui nuovi file}{30}{subsection.6.3.3}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {6.4}{\ignorespaces Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5.}}{30}{figure.caption.26}\protected@file@percent }
-\newlabel{fig:copertura-memoria}{{6.4}{30}{Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5}{figure.caption.26}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {6.2}{\ignorespaces Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0.}}{31}{table.caption.27}\protected@file@percent }
-\newlabel{tab:silesia}{{6.2}{31}{Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0}{table.caption.27}{}}
-\@writefile{toc}{\contentsline {chapter}{\numberline {7}Conclusioni}{32}{chapter.7}\protected@file@percent }
+\newlabel{cap:risultati}{{6}{31}{Verifica, Testing e Risultati Sperimentali}{chapter.6}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {6.1}Ambiente di esecuzione, dataset e protocollo di misura}{31}{section.6.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6.2}Strategia di verifica e \emph  {mutation testing}}{31}{section.6.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6.3}Analisi dei risultati sperimentali}{32}{section.6.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {6.1}{\ignorespaces Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB).}}{32}{table.caption.29}\protected@file@percent }
+\newlabel{tab:confronto-globale}{{6.1}{32}{Confronto complessivo tra Baseline (Fase~0) e Pipeline Finale (Fase~5) sui 17 file di testo (3,46~MB) e sui 20 file supportati all'inizio (14,62~MB)}{table.caption.29}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.1}Dimensione compressa ed efficienza rispetto a \texttt  {bzip2 -9}}{32}{subsection.6.3.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {6.1}{\ignorespaces Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt  {bzip2 -9}.}}{33}{figure.caption.30}\protected@file@percent }
+\newlabel{fig:dimensione}{{6.1}{33}{Dimensione compressa totale (sinistra) ed efficienza in bit per byte su file rappresentativi (destra): Fase~0 vs Fase~5 vs \texttt {bzip2 -9}}{figure.caption.30}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.2}Tempi di esecuzione, costo della KDF e breakdown per stadio}{33}{subsection.6.3.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {6.2}{\ignorespaces Tempi \emph  {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt  {scrypt}.}}{33}{figure.caption.31}\protected@file@percent }
+\newlabel{fig:tempi}{{6.2}{33}{Tempi \emph {wall} di compressione e decompressione con separazione del costo voluto della KDF \texttt {scrypt}}{figure.caption.31}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6.3}{\ignorespaces Distribuzione del tempo interno per singolo stadio sui 17 file di testo.}}{34}{figure.caption.32}\protected@file@percent }
+\newlabel{fig:breakdown}{{6.3}{34}{Distribuzione del tempo interno per singolo stadio sui 17 file di testo}{figure.caption.32}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3.3}Copertura universale, memoria e confronto sui nuovi file}{34}{subsection.6.3.3}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {6.4}{\ignorespaces Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5.}}{34}{figure.caption.33}\protected@file@percent }
+\newlabel{fig:copertura-memoria}{{6.4}{34}{Copertura dei corpus (sinistra) e picco massimo di memoria RSS (destra) tra Fase~0 e Fase~5}{figure.caption.33}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6.2}{\ignorespaces Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0.}}{35}{table.caption.34}\protected@file@percent }
+\newlabel{tab:silesia}{{6.2}{35}{Risultati della pipeline finale (Fase~5) sugli 8 file del corpus Silesia non supportati in Fase~0}{table.caption.34}{}}
+\@writefile{toc}{\contentsline {chapter}{\numberline {7}Conclusioni}{36}{chapter.7}\protected@file@percent }
 \@writefile{lof}{\addvspace {10\p@ }}
 \@writefile{lot}{\addvspace {10\p@ }}
-\newlabel{cap:conclusioni}{{7}{32}{Conclusioni}{chapter.7}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {7.1}Considerazioni critiche e limitazioni dichiarate}{32}{section.7.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {7.2}Sviluppi futuri}{33}{section.7.2}\protected@file@percent }
+\newlabel{cap:conclusioni}{{7}{36}{Conclusioni}{chapter.7}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {7.1}Considerazioni critiche e limitazioni dichiarate}{36}{section.7.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7.2}Sviluppi futuri}{37}{section.7.2}\protected@file@percent }
 \bibcite{zeng2018}{1}
 \bibcite{sassogiella2026}{2}
 \bibcite{karkkainen2006}{3}
@@ -208,4 +227,4 @@
 \bibcite{rogaway2002}{30}
 \bibcite{ferragina2000}{31}
 \bibcite{corpora}{32}
-\gdef \@abspage@last{37}
+\gdef \@abspage@last{41}

@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1798455856.56391 "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" "main.pdf" "main" 1798455858.60746 0
+["pdflatex"] 1798457417.4085 "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" "main.pdf" "main" 1798457419.52452 0
   "/etc/texmf/web2c/texmf.cnf" 1794911976.18381 475 c0e671620eb5563b2130f56340a5fde8 ""
   "/home/filippo/Scrivania/Ottimizzazione-e-Rafforzamento-di-una-Pipeline-di-Compressione-Sicura-basata-su-BWT/tesina/main.tex" 1798451193.21162 6600 f1abbe79d3aa3b402406d11358dda03a ""
   "/usr/share/texlive/texmf-dist/fonts/map/fontname/texfonts.map" 1577235249 3524 cb3e574dea2d1052e39280babc910dc8 ""
@@ -180,6 +180,7 @@
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmr8.tfm" 1254269338 12064 a35db870f0b76c338d749c56dc030ef5 ""
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmr9.tfm" 1254269338 12084 b7f5e4c003de6f57f07c7e9fee73a37c ""
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmri10.tfm" 1254269338 17148 9556e1b5f936b77a796f68d2d559ba99 ""
+  "/usr/share/texmf/fonts/tfm/public/lm/ec-lmri9.tfm" 1254269338 17148 ca1ae65757b004f470b8cd636199f6fc ""
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmtk10.tfm" 1254269338 1368 5bfeb1cf8f9f0acdb7436bfaa8e0da4e ""
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmtt10.tfm" 1254269338 1372 2ef2c2b492b3c4cd7879fe083abbb061 ""
   "/usr/share/texmf/fonts/tfm/public/lm/ec-lmtt8.tfm" 1254269338 1380 64228d979098ac090aa3f98d5aa8ad3e ""
@@ -221,6 +222,7 @@
   "/usr/share/texmf/fonts/type1/public/lm/lmr8.pfb" 1255129361 122174 a7a08406857c9530a0320a2517f60370 ""
   "/usr/share/texmf/fonts/type1/public/lm/lmr9.pfb" 1255129361 121065 50bbfa703ce7e11638752ef5a6d120c7 ""
   "/usr/share/texmf/fonts/type1/public/lm/lmri10.pfb" 1255129361 112593 fda2373ba4420af33949610de4c28fe8 ""
+  "/usr/share/texmf/fonts/type1/public/lm/lmri9.pfb" 1255129361 109598 cb570392cb143ca78182169795feed7a ""
   "/usr/share/texmf/fonts/type1/public/lm/lmsy10.pfb" 1254269338 27863 09ce3735688ffde955e72da27c95b61a ""
   "/usr/share/texmf/fonts/type1/public/lm/lmsy8.pfb" 1254269338 27802 5c876bb2c4040caaf035d60bd74a86bd ""
   "/usr/share/texmf/fonts/type1/public/lm/lmsy9.pfb" 1254269338 27835 16c2fa83351d4ef8cf5aebfab8a44bc1 ""
@@ -244,7 +246,7 @@
   "capitoli/cap2_stato_arte.tex" 1798452008.37745 9720 14a5ef233f6487c220063d568b3b3a89 ""
   "capitoli/cap3_algoritmi_librerie.tex" 1798451193.19724 9153 7f6a9d01e816e9f7ec7d5ca5685a8096 ""
   "capitoli/cap4_ottimizzazione.tex" 1798455856.34422 42814 80a52ed71caacedae7eede997b50bbbb ""
-  "capitoli/cap5_hardening.tex" 1798451193.19762 11215 a45ed0bb86f016322dccc2974ab23a76 ""
+  "capitoli/cap5_hardening.tex" 1798457417.1673 29437 21af558b7a606dea6327966f80222fcc ""
   "capitoli/cap6_risultati.tex" 1798451193.19774 11341 8f396ffc7b8a902db60326dbf6787f39 ""
   "capitoli/cap7_conclusioni.tex" 1798451193.19783 4829 4c41cda64afc1b7120717798b77ffd47 ""
   "immagini/01_dimensione_compressa.png" 1796639915.33431 305369 e13dc7613b8025caf0969bf439315c21 ""
@@ -252,10 +254,10 @@
   "immagini/03_breakdown_stadi_17_testi.png" 1796639915.33476 232278 714b6a7c885d8c9cbe700c95c24693bf ""
   "immagini/04_copertura_e_memoria.png" 1796639915.33492 281929 a1d34da8af05cb2eb92d77748ebbb38a ""
   "immagini/logo_unisa.png" 1796640064.55147 113839 bf4cf177eac4219ef6c108049cbf45ae ""
-  "main.aux" 1798455858.54022 20525 0a291aedb5f51cabb82e33a241b4b03e "pdflatex"
-  "main.out" 1798455858.54222 14206 750cca3f178da534ef1adb4f680b6383 "pdflatex"
+  "main.aux" 1798457419.45529 23838 da02098b4d24cd85b48bc3bb45a846b3 "pdflatex"
+  "main.out" 1798457419.45729 15429 74b313caee6fe8ed3f86f874476bb9d8 "pdflatex"
   "main.tex" 1798451193.21162 6600 f1abbe79d3aa3b402406d11358dda03a ""
-  "main.toc" 1798455858.54324 5846 d1f0c371e8b781e8ea089c024f1ebee2 "pdflatex"
+  "main.toc" 1798457419.45729 6329 3a3bafe377567f5275b07e48ba82bd5a "pdflatex"
   (generated)
   "main.aux"
   "main.log"
