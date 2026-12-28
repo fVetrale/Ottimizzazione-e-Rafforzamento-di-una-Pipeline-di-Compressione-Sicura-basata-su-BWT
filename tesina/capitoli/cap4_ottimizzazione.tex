@@ -1,163 +1,601 @@
 \chapter[Ottimizzazione della Pipeline (Fasi 1--4)]{Ottimizzazione della Pipeline e Formato Binario (Fasi 1--4)}
 \label{cap:ottimizzazione}
 
-Questo capitolo illustra gli interventi architetturali e algoritmici realizzati nelle prime
-quattro fasi del progetto per eliminare i colli di bottiglia prestazionali, migliorare il
-rapporto di compressione, garantire la compatibilità universale con i file binari e
-ripristinare elevate velocità di decompressione.
+Questo capitolo descrive in dettaglio gli interventi algoritmici e architetturali realizzati
+nelle prime quattro fasi del progetto per eliminare i colli di bottiglia prestazionali,
+ridurre la dimensione compressa, estendere il supporto ai file binari e ripristinare elevate
+velocità di decompressione. Per ogni fase vengono presentati il problema riscontrato, la
+soluzione adottata e le misure sperimentali intermedie raccolte durante lo sviluppo; il
+confronto finale end-to-end (dopo il rafforzamento crittografico della Fase~5) è invece
+riportato nel Capitolo~\ref{cap:risultati}.
 
+La Figura~\ref{fig:pipeline-prima-dopo} riassume la trasformazione strutturale della pipeline
+tra la versione ereditata (Fase~0) e il risultato al termine delle Fasi~1--4: da una sequenza
+di script testuali accoppiati tramite nove file intermedi in chiaro e \texttt{pickle}, a una
+pipeline unificata interamente in memoria su flussi di \texttt{bytes} con un unico contenitore
+binario validato.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.35cm and 0.28cm,
+    boxold/.style={draw=red!55!black, fill=red!6, rounded corners=3pt,
+                   minimum height=0.85cm, minimum width=2.1cm, inner sep=3pt, align=center, font=\footnotesize},
+    boxnew/.style={draw=blue!55!black, fill=blue!6, rounded corners=3pt,
+                   minimum height=0.85cm, minimum width=2.1cm, inner sep=3pt, align=center, font=\footnotesize},
+    arr/.style={-{Stealth[length=2mm]}, thick, draw=black!70},
+    lbl/.style={font=\footnotesize\bfseries, anchor=west}
+  ]
+    % Riga Fase 0
+    \node[lbl, text=red!60!black] (t0) at (0, 1.35) {Fase 0 (ereditata): testo UTF-8, sentinella \texttt{\textbackslash 003}, 9 file intermedi in chiaro + \texttt{pickle}};
+    \node[boxold, anchor=west] (o1) at (0, 0.55) {sBWT (DC3)\\Python puro};
+    \node[boxold, right=of o1] (o2) {bMTF\\liste Python};
+    \node[boxold, right=of o2] (o3) {RLE testuale\\(\texttt{"4-0,5,"})};
+    \node[boxold, right=of o3] (o4) {\texttt{dahuffman}\\su cifre ASCII};
+    \node[boxold, right=of o4] (o5) {9 file +\\ \texttt{pickle}};
+    \draw[arr] (o1) -- (o2);
+    \draw[arr] (o2) -- (o3);
+    \draw[arr] (o3) -- (o4);
+    \draw[arr] (o4) -- (o5);
+
+    % Riga Fasi 1-4
+    \node[lbl, text=blue!60!black] (t1) at (0, -0.55) {Fasi 1--4 (ottimizzata): \texttt{bytes} in memoria, alfabeto fisso \texttt{0..255}, file unico validato};
+    \node[boxnew, anchor=west] (n1) at (0, -1.35) {sBWT (\texttt{divsufsort})\\rinomina + idx};
+    \node[boxnew, right=of n1] (n2) {bMTF su array\\(Numba/\texttt{bytearray})};
+    \node[boxnew, right=of n2] (n3) {Zero-RLE\\biiettivo};
+    \node[boxnew, right=of n3] (n4) {Huffman canonico\\simboli $[0,257]$};
+    \node[boxnew, right=of n4] (n5) {Contenitore\\binario unico};
+    \draw[arr] (n1) -- (n2);
+    \draw[arr] (n2) -- (n3);
+    \draw[arr] (n3) -- (n4);
+    \draw[arr] (n4) -- (n5);
+  \end{tikzpicture}
+  \caption{Confronto architetturale tra la pipeline ereditata (Fase~0) e la pipeline
+  ottimizzata su byte al termine delle Fasi~1--4.}
+  \label{fig:pipeline-prima-dopo}
+\end{figure}
+
+% ===========================================================================
 \section{Fase 1: sBWT con Suffix Array nativo}
+% ===========================================================================
 
-Nella pipeline di partenza la sBWT rappresentava oltre il 90\% del tempo di compressione:
-sebbene DC3 abbia complessità asintotica $\mathcal{O}(n)$, la sua esecuzione in Python puro
-pagava il costo dell'interprete per ogni singolo confronto e allocava liste di oggetti interi
-Python con un picco di memoria vicino a 1~GB su file di 4~MB.
+Nella pipeline di partenza la sBWT rappresentava oltre il 90\% del tempo di compressione.
+Sebbene l'algoritmo DC3 introdotto nel lavoro precedente~\cite{sassogiella2026} abbia
+complessità asintotica lineare $\mathcal{O}(n)$, la sua implementazione in Python puro
+(\texttt{src/sbwt/suffix.py}) pagava il costo dell'interprete per ogni singolo confronto e
+allocava liste di oggetti interi Python con un picco di memoria vicino a 1~GB su un file di
+4~MB.
 
-L'ostacolo apparente all'adozione di una libreria C standard come \texttt{divsufsort} risiedeva
-nel fatto che la libreria conosce soltanto l'ordine numerico naturale dei simboli, mentre la
-sBWT richiede l'ordinamento rispetto a una permutazione segreta dipendente dalla chiave.
-Passare il testo in chiaro alla libreria C produrrebbe una BWT ordinaria, invertibile senza
-chiave.
+L'ostacolo apparente all'adozione di una libreria C consolidata come \texttt{libdivsufsort}
+(\texttt{pydivsufsort}) risiedeva nel fatto che la libreria conosce soltanto l'ordine numerico
+naturale dei simboli, mentre la sBWT richiede di ordinare i suffissi secondo una permutazione
+segreta dipendente dalla chiave. Nel codice ereditato compariva infatti una chiamata commentata
+(\texttt{\# s\_array = divsufsort(string)}) che passava la stringa così com'era: in quel modo
+la libreria produceva una BWT standard, invertibile senza chiave, annullando la sicurezza dello
+schema.
 
-La soluzione adottata sfrutta un'osservazione semplice ma decisiva: invece di modificare
-l'ordine di confronto della libreria, si \emph{rinomina preventivamente} ogni simbolo del
-blocco con il suo rango nell'ordine segreto. Poiché i ranghi rispettano l'ordine della chiave,
-l'ordinamento naturale eseguito da \texttt{divsufsort} sull'array dei ranghi coincide
-esattamente con l'ordinamento segreto dei suffissi originali, senza che la libreria nativa
-debba conoscere l'esistenza della chiave.
+\subsection{Rinomina preventiva dei simboli ed esempio svolto}
 
-\begin{itemize}
-  \item \textbf{Verifica di equivalenza:} il criterio di correttezza adottato è stato più forte
-        del semplice \emph{round-trip}: a parità di chiave, l'output della sBWT calcolata con
-        \texttt{divsufsort} è risultato identico simbolo per simbolo a quello di DC3 su tutti i
-        file testati. DC3 è stato mantenuto in \texttt{src/sbwt/suffix.py} come riferimento per
-        i confronti prestazionali.
-  \item \textbf{Effetto sulle prestazioni:} sulla sola costruzione del suffix array lo
-        \emph{speedup} cresce da $55\times$ a $157\times$ con la dimensione del file; sull'intera
-        sBWT si va da $24\times$ (\texttt{alice29.txt}, 152~KB) fino a $79\times$
-        (\texttt{bible.txt}, 4~MB), con una riduzione del picco di memoria su \texttt{bible.txt}
-        da circa 1~GB a 280~MB.
-  \item \textbf{Caricamento su richiesta (\emph{lazy import}):} il profiling iniziale aveva
-        evidenziato un rallentamento di circa 65~ms per file in decompressione causato
-        dall'import di \texttt{pydivsufsort} e \texttt{numpy} in cima al modulo. Spostando gli
-        import all'interno della sola funzione di costruzione del suffix array, l'overhead in
-        decompressione è stato azzerato.
-\end{itemize}
+La soluzione adottata sfrutta un'osservazione semplice: anziché modificare l'ordine di
+confronto interno alla libreria, si \emph{rinomina preventivamente} ogni simbolo del blocco
+con il suo rango nell'ordine segreto (\texttt{secretRanks}). Poiché i ranghi interi rispettano
+esattamente l'ordine imposto dalla chiave, l'ordinamento naturale eseguito da
+\texttt{divsufsort} sull'array dei ranghi coincide con l'ordinamento segreto dei suffissi
+originali, senza che la libreria nativa debba conoscere l'esistenza della chiave.
 
+Per chiarire il meccanismo, si consideri il testo \texttt{"banana\$"} (dove \texttt{\$} indica
+la sentinella \verb|\003| usata prima della Fase~3) con la chiave \texttt{"chiave"}:
+\begin{enumerate}
+  \item \textbf{Ordine segreto:} il generatore assegna ai simboli un peso segreto (con la
+        sentinella forzata a $-1$ perché preceda ogni altro simbolo):
+        \[
+          \texttt{'\$'} \mapsto -1, \quad \texttt{'n'} \mapsto 0{,}055, \quad
+          \texttt{'b'} \mapsto 0{,}293, \quad \texttt{'a'} \mapsto 0{,}527,
+        \]
+        definendo l'ordine segreto $\texttt{\$} < \texttt{n} < \texttt{b} < \texttt{a}$.
+  \item \textbf{Rinomina in ranghi:} sostituendo ogni simbolo con la propria posizione
+        ($\texttt{\$} \to 1$, $\texttt{n} \to 2$, $\texttt{b} \to 3$, $\texttt{a} \to 4$), la
+        stringa \texttt{"banana\$"} diventa il vettore intero \texttt{[3, 4, 2, 4, 2, 4, 1]}.
+  \item \textbf{Suffix array e BWT segreta:} \texttt{divsufsort} ordina il vettore dei ranghi
+        con il normale operatore $<$ e restituisce
+        $\text{SA} = [6, 4, 2, 0, 5, 3, 1]$, corrispondente ai suffissi ordinati
+        \texttt{\$}, \texttt{na\$}, \texttt{nana\$}, \texttt{banana\$}, \texttt{a\$},
+        \texttt{ana\$}, \texttt{anana\$}. La BWT segreta risultante è \texttt{"aaa\$nnb"},
+        ben distinta dalla BWT naturale \texttt{"annb\$aa"} che si otterrebbe passando la
+        stringa direttamente a \texttt{divsufsort}.
+\end{enumerate}
+
+\subsection{Equivalenza, prestazioni e \emph{lazy import}}
+
+Il criterio di correttezza adottato è stato più forte del semplice \emph{round-trip}: a parità
+di chiave, la BWT prodotta da \texttt{buildSuffixArrayDivsufsort} è risultata identica
+carattere per carattere a quella di DC3 su tutti i file di prova (sette file Canterbury, un
+testo Unicode sintetico con quasi 10.000 simboli distinti, un input molto ripetitivo e un file
+di un solo carattere, ciascuno con tre chiavi). DC3 è stato lasciato in
+\texttt{src/sbwt/suffix.py} come riferimento per i confronti. Va inoltre osservato che
+\texttt{pydivsufsort} comprime internamente i ranghi al tipo intero più piccolo sufficiente:
+con al più 256 simboli (caso sempre garantito dopo la Fase~3) opera direttamente su byte nel
+percorso più veloce.
+
+La Tabella~\ref{tab:fase1-sbwt} riporta i tempi mediani della sola sBWT su file intero
+(3 ripetizioni + 1 riscaldamento in processi separati). Lo \emph{speedup} cresce con la
+dimensione del file fino a $79\times$ sull'intera sBWT e $157\times$ sul solo suffix array:
+DC3 procede a circa $0{,}1\text{ MB/s}$, mentre \texttt{divsufsort} raggiunge
+$7\text{--}9\text{ MB/s}$. Su \texttt{bible.txt} il picco di memoria scende da circa 1~GB a
+280~MB; sui file Silesia da 5--10~MB, dove DC3 avrebbe richiesto minuti e diversi gigabyte,
+\texttt{divsufsort} completa in 1--1,5~s.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Confronto tra DC3 in Python puro e \texttt{divsufsort} sulla sola sBWT (file intero,
+  mediana su 3 ripetizioni).}
+  \label{tab:fase1-sbwt}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \textbf{File} & \textbf{Dim.} & \textbf{DC3} & \textbf{\texttt{divsufsort}} & \textbf{Speedup} & \textbf{Solo SA} \\
+    \midrule
+    \texttt{alice29.txt}  & 152~KB  & 1,47~s & 0,060~s & $24\times$ & $55\times$  \\
+    \texttt{book1}        & 769~KB  & 5,02~s & 0,116~s & $43\times$ & $79\times$  \\
+    \texttt{kennedy.xls}  & 1,0~MB  & 4,90~s & 0,132~s & $37\times$ & $63\times$  \\
+    \texttt{world192.txt} & 2,5~MB  & 20,6~s & 0,295~s & $70\times$ & $137\times$ \\
+    \texttt{bible.txt}    & 4,0~MB  & 36,5~s & 0,464~s & $79\times$ & $157\times$ \\
+    \texttt{E.coli}       & 4,6~MB  & 42,3~s & 0,587~s & $72\times$ & $139\times$ \\
+    \texttt{dickens}      & 10,2~MB & ---    & 1,47~s  & ---        & ---         \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Con \texttt{divsufsort}, il suffix array scende al 45--55\% del tempo della sBWT: su
+\texttt{dickens} la rinomina (0,19~s) e la costruzione della stringa BWT (0,66~s) in Python
+puro costano complessivamente più del suffix array stesso (0,63~s). Questa osservazione ha
+guidato la successiva vettorializzazione su array \texttt{uint8} nella Fase~3.
+
+Nella prova sull'intera pipeline (56 esecuzioni sui corpus Canterbury e Calgary con i tre
+codificatori originali), la prima misura mostrava una decompressione più lenta di circa 60~ms
+per file rispetto alla baseline, pur non calcolando alcun suffix array. L'analisi con
+\texttt{python -X importtime} ha attribuito il ritardo all'import di \texttt{pydivsufsort} e
+\texttt{numpy} in cima a \texttt{suffix.py} ($\approx 65\text{ ms}$ per processo). Spostando i
+due import dentro \texttt{buildSuffixArrayDivsufsort} (\emph{lazy import}), il tempo di import
+in decompressione è sceso da 87~ms a 39~ms, azzerando la penalità (Tabella~\ref{tab:fase1-lazy}).
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Effetto del \emph{lazy import} sull'intera pipeline (somma di 56 prove su Canterbury
+  e Calgary, Fase~1).}
+  \label{tab:fase1-lazy}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{Operazione} & \textbf{Baseline (DC3)} & \textbf{Fase 1 (import in cima)} & \textbf{Fase 1 (\emph{lazy import})} \\
+    \midrule
+    Compressione (somma)   & 34,4~s & 10,3~s & \textbf{10,2~s} ($3{,}4\times$) \\
+    Decompressione (somma) & 14,5~s & 16,3~s & \textbf{14,2~s} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ===========================================================================
 \section{Fase 2: riscrittura degli stadi post-BWT su simboli interi}
+% ===========================================================================
 
-Eliminato il collo di bottiglia del suffix array, i limiti principali si spostavano sugli stadi
-post-BWT e soprattutto sulla rappresentazione testuale della RLE. Nella versione ereditata, una
+Eliminato il collo di bottiglia del suffix array, le inefficienze principali risiedevano negli
+stadi post-BWT e nella rappresentazione testuale della RLE. Nella versione ereditata, una
 sequenza di ranghi MTF come \texttt{0 0 0 0 5 0 12 1} veniva serializzata nella stringa
-\texttt{"4-0,5,0,12,1,"} (o \texttt{"12-0,3,4-0,"}) e passata a \texttt{dahuffman} carattere
-per carattere. Ciò causava tre sprechi sistematici: il costo dei delimitatori (\texttt{,} e
-\texttt{-}), la codifica separata delle singole cifre decimali dei ranghi multi-cifra e la
-perdita della distribuzione statistica reale dei ranghi.
+\texttt{"4-0,5,0,12,1,"} e passata a \texttt{dahuffman} carattere per carattere: ciò pagava
+il costo dei delimitatori (\texttt{,} e \texttt{-}), spezzava i ranghi multi-cifra in singole
+cifre ASCII e distruggeva la distribuzione statistica prodotta da BWT e MTF.
 
 La Fase~2 ha riscritto i tre stadi in memoria su simboli interi:
 
 \begin{enumerate}
-  \item \textbf{MTF su array contigui (\texttt{src/bmtf/fast\_mtf.py}):} le liste Python
-        (\texttt{index}, \texttt{pop}, \texttt{insert(0)}) sono state sostituite da array
-        contigui a dimensione fissa con un kernel compilato via Numba (\texttt{@njit}),
-        ottenendo un'accelerazione di circa $36\times$ su microbenchmark (100.000 simboli in
-        4,3~ms contro 155~ms in Python puro). Come emerso nella Fase~3, il percorso Numba è
-        stato poi affiancato da un percorso diretto senza JIT per i file sotto soglia.
+  \item \textbf{MTF su array contigui (\texttt{src/bmtf/fast\_mtf.py}):} nella versione
+        originale, ogni simbolo richiedeva una scansione lineare \texttt{list.index()} in
+        $\mathcal{O}(K)$ seguita da \texttt{pop()} e \texttt{insert(0)} su una lista di
+        puntatori a oggetti Python. Sostituendo le liste con array contigui \texttt{int32} e un
+        kernel compilato via Numba (\texttt{@njit}), il dizionario risiede in cache L1 e il
+        costo effettivo diventa $\mathcal{O}(N \cdot \bar{r})$, dove il rango medio $\bar{r}$
+        dopo la BWT è prossimo a zero. Su microbenchmark (100.000 simboli), il tempo crolla da
+        155~ms a \textbf{4,3~ms} ($\approx 36\times$); su \texttt{alice29.txt} la bMTF richiede
+        26~ms. Come discusso nella Sezione~\ref{sec:fase3-sfide}, il percorso Numba è stato poi
+        affiancato da un percorso diretto senza JIT per i file sotto soglia.
+
   \item \textbf{Zero-RLE biiettivo (\texttt{src/rle/zero\_rle.py}):} comprime esclusivamente le
-        sequenze di zeri tramite i due simboli \texttt{RUNA} (0) e \texttt{RUNB} (1) in base~2
-        biiettiva e trasla i valori non nulli di $+1$ ($v \mapsto v + 1$). Su una tipica sequenza
-        post-MTF di 7.000 elementi, la vecchia RLE produceva 11.999 caratteri ASCII, mentre la
-        Zero-RLE genera 5.000 simboli interi privi di separatori.
+        sequenze di zeri tramite \texttt{RUNA} ($0$) e \texttt{RUNB} ($1$) in base~2 biiettiva
+        1-based e trasla i valori non nulli ($v \mapsto v + 1$). Per esempio, i run di lunghezza
+        da 1 a 7 vengono codificati in modo univoco come:
+        \begin{center}
+        \small
+        \begin{tabular}{@{}clcl@{}}
+          \toprule
+          $N$ & \textbf{Codifica} & $N$ & \textbf{Codifica} \\
+          \midrule
+          1 & \texttt{[RUNA]} ($1$) & 5 & \texttt{[RUNA, RUNB]} ($1 + 2\cdot 2$) \\
+          2 & \texttt{[RUNB]} ($2$) & 6 & \texttt{[RUNB, RUNB]} ($2 + 2\cdot 2$) \\
+          3 & \texttt{[RUNA, RUNA]} ($1 + 1\cdot 2$) & 7 & \texttt{[RUNA, RUNA, RUNA]} ($1 + 2 + 4$) \\
+          4 & \texttt{[RUNB, RUNA]} ($2 + 1\cdot 2$) & & \\
+          \bottomrule
+        \end{tabular}
+        \end{center}
+        Su una sequenza post-MTF tipica di 7.000 elementi, la vecchia RLE produceva 11.999
+        caratteri ASCII, mentre la Zero-RLE genera 5.000 simboli interi privi di delimitatori.
+
   \item \textbf{Huffman canonico nativo (\texttt{src/pc/symbol\_huffman.py}):} opera
-        direttamente sull'alfabeto di simboli interi $[0, 257]$ e serializza solo le coppie
-        $(\text{simbolo}, \text{lunghezza})$ in formato binario compatto (3~byte per simbolo
-        unico), eliminando le dipendenze da \texttt{dahuffman} e \texttt{pickle}.
+        direttamente sull'alfabeto di simboli interi $[0, 257]$ e serializza soltanto le coppie
+        $(\text{simbolo}, \text{lunghezza})$ in formato binario compatto (\texttt{uint16} +
+        \texttt{uint8}, cioè 3~byte per simbolo unico: meno di 250~byte per una tabella tipica
+        da $\approx 80$ simboli), eliminando le dipendenze da \texttt{dahuffman} e
+        \texttt{pickle}.
 \end{enumerate}
 
+La Tabella~\ref{tab:fase2-rapporti} mostra i rapporti di compressione misurati dal driver
+integrato della Fase~2 (\texttt{phase2\_driver.py}) rispetto alla baseline di Fase~0 su tre
+file del corpus Canterbury, confermando già in questa fase la riduzione di circa il 37--39\%
+dello spazio occupato.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Rapporto compresso/originale tra Fase~0 e Fase~2 (MTF + Zero-RLE + Huffman canonico,
+  inclusa tabella serializzata).}
+  \label{tab:fase2-rapporti}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{File} & \textbf{Originale (B)} & \textbf{Fase 0 (rapporto)} & \textbf{Fase 2 (rapporto)} \\
+    \midrule
+    \texttt{grammar.lsp} & 3.721   & 0,518 & \textbf{0,389} ($-25\%$) \\
+    \texttt{fields.c}    & 11.150  & 0,450 & \textbf{0,304} ($-32\%$) \\
+    \texttt{alice29.txt} & 148.467 & 0,497 & \textbf{0,319} ($-36\%$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
 \paragraph{Bug critici individuati e risolti.}
-Durante l'integrazione è emerso un difetto serio nel \texttt{BitWriter}: l'accumulatore dei bit
-non veniva mascherato dopo l'emissione dei byte completi, crescendo fino a contenere l'intero
-flusso e rendendo gli shift quadratici $\mathcal{O}(n^2)$. Su \texttt{book1} la sola codifica
-Huffman impiegava 13,4~s; mascherando i soli bit residui il tempo è sceso a \textbf{0,08~s}
-(circa $170\times$ più veloce). È stato inoltre corretto un errore nella decodifica del caso
-limite a singolo simbolo, che prima generava un \texttt{AttributeError} su bit corrotti anziché
-un errore di formato.
+Collegando i moduli in memoria è emerso un difetto grave in \texttt{BitWriter}: l'accumulatore
+dei bit non veniva mascherato dopo l'emissione dei byte completi, crescendo fino a contenere
+l'intero flusso e rendendo ogni shift quadratico $\mathcal{O}(n^2)$ (0,8~s per 100.000 simboli,
+45~s per 800.000). Su \texttt{book1} la sola codifica Huffman impiegava 13,4~s contro 0,4~s
+del resto della pipeline; mascherando i soli bit non ancora emessi il tempo è sceso a
+\textbf{0,08~s} ($\approx 170\times$ più veloce), mantenendo il flusso identico bit per bit.
+È stato inoltre corretto un errore nella decodifica del caso limite a singolo simbolo, che su
+bit corrotti sollevava \texttt{AttributeError} anziché un errore di formato.
 
-\section{Fase 3: pipeline a byte, contenitore binario e sfide operative}
+% ===========================================================================
+\section{Fase 3: pipeline a byte, contenitore binario e validazione}
+% ===========================================================================
 
-La Fase~3 ha collegato i nuovi moduli in un'unica pipeline in memoria, definita in
-\texttt{src/pipeline.py}, lasciando \texttt{sbwt\_compress.py} e \texttt{decompression.py}
-come wrapper sottili compatibili con i driver di test e benchmark.
+La Fase~3 ha collegato i moduli delle Fasi~1 e~2 in un'unica pipeline in memoria
+(\texttt{src/pipeline.py}), trasformando \texttt{sbwt\_compress.py} e \texttt{decompression.py}
+in wrapper sottili compatibili con i driver di test e benchmark.
 
-\subsection{Eliminazione della sentinella, alfabeto fisso e contenitore unico}
+\subsection{Scelta del codificatore entropico}
 
+La pipeline ereditata offriva tre codificatori finali: Huffman (modo~0), codifica aritmetica
+(modo~1) e LZW (modo~2). Prima di convertire la pipeline su byte, i tre codificatori sono stati
+valutati sulle misure della baseline di Fase~0 (Tabella~\ref{tab:fase3-codificatori}).
+
+\begin{table}[H]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \caption{Confronto tra i tre codificatori della baseline di Fase~0 su Canterbury (rapporto
+  compresso/originale e tempi di decompressione).}
+  \label{tab:fase3-codificatori}
+  \begin{tabular}{@{}lrrrrl@{}}
+    \toprule
+    \textbf{File} & \textbf{Huffman} & \textbf{Aritmetico} & \textbf{LZW} & \textbf{\texttt{bzip2 -9}} & \textbf{Decomp. H / A / LZW} \\
+    \midrule
+    \texttt{grammar.lsp}  & \textbf{0,618} & 0,801          & 0,630 & 0,345 & 0,07 / 0,08 / 0,05~s \\
+    \texttt{xargs.1}      & \textbf{0,714} & 0,867          & 0,750 & 0,417 & 0,05 / 0,09 / 0,05~s \\
+    \texttt{fields.c}     & \textbf{0,488} & 0,542          & 0,514 & 0,273 & 0,05 / 0,12 / 0,05~s \\
+    \texttt{asyoulik.txt} & 0,545          & \textbf{0,538} & 0,578 & 0,316 & 0,15 / 1,15 / 0,12~s \\
+    \texttt{alice29.txt}  & 0,501          & \textbf{0,492} & 0,522 & 0,284 & 0,16 / 1,29 / 0,12~s \\
+    \texttt{lcet10.txt}   & 0,448          & \textbf{0,437} & 0,463 & 0,252 & 0,36 / 3,24 / 0,29~s \\
+    \texttt{plrabn12.txt} & 0,528          & \textbf{0,517} & 0,550 & 0,302 & 0,44 / 4,29 / 0,33~s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+I dati giustificano la scelta di supportare il solo Huffman canonico nella nuova pipeline:
 \begin{itemize}
-  \item \textbf{Elaborazione end-to-end su \texttt{bytes}:} eliminata la lettura UTF-8 e il
-        carattere sentinella \verb|\003|, la BWT su byte (\texttt{bwt\_bytes}) salva l'\emph{indice
-        primario} di ogni blocco (la riga della rotazione originale), liberando tutti i 256
-        valori di byte e rendendo la pipeline compatibile con qualunque file binario.
-  \item \textbf{Alfabeto fisso \texttt{0..255} in bMTF:} la bMTF parte sempre dall'intero
-        alfabeto dei 256 byte permutato dalla chiave. In questo modo non occorre salvare
-        l'alfabeto nei metadati e il contenitore non rivela quali valori di byte compaiono
-        nell'input.
-  \item \textbf{Contenitore binario validato (\texttt{src/container\_format.py}):} sostituisce
-        i nove file intermedi in chiaro e \texttt{pickle} con un unico file strutturato: header
-        fisso da 54~byte in \emph{big endian} (\texttt{magic} \texttt{SBWT}, versione, flag,
-        identificatore \texttt{coder}, dimensione originale, numero e dimensione dei blocchi,
-        conteggio simboli Huffman e lunghezze delle sezioni), spazio per \emph{nonce} (16~byte) e
-        \emph{tag} (32~byte), indici primari, tabella Huffman e payload. Una funzione unificata
-        \texttt{validate()} verifica la coerenza incrociata dei campi sia in scrittura sia in
-        lettura. La scrittura su disco avviene in modo atomico tramite file temporaneo
-        rinominato solo a completamento (e rimosso in caso di errore).
+  \item \textbf{LZW} comprime peggio di Huffman su ogni file, per una ragione strutturale:
+        BWT, MTF e RLE hanno già eliminato le ripetizioni di sottostringhe su cui fa leva il
+        dizionario LZW.
+  \item \textbf{Codifica aritmetica} guadagna circa il 2\% sui testi medi ma peggiora sui file
+        piccoli per il costo del modello, pagando una decompressione $8\text{--}10\times$ più
+        lenta in Python puro. Il contenitore riserva comunque un byte \texttt{coder} nell'header
+        per future estensioni.
 \end{itemize}
 
-\subsection{Sfide emerse dall'integrazione}
+\subsection{BWT su byte, alfabeto fisso e contenitore binario}
 
-L'integrazione completa della pipeline ha fatto emergere tre criticità operative, ciascuna
-risolta con misure prima/dopo:
+L'abbandono della lettura UTF-8 e dei nove file intermedi ha richiesto tre interventi
+coordinati:
+\begin{itemize}
+  \item \textbf{BWT su byte con indice primario (\texttt{bwt\_bytes}, \texttt{ibwt\_bytes}):}
+        eliminata la sentinella \verb|\003|, \texttt{bwt\_bytes} costruisce il suffix array su
+        due copie concatenate del blocco mediante \texttt{divsufsort}, seleziona le rotazioni
+        che iniziano nella prima copia e restituisce la colonna BWT come \texttt{bytes} insieme
+        all'\emph{indice primario} (la riga della rotazione originale). Tutti i 256 valori di
+        byte diventano disponibili per i dati.
+  \item \textbf{Alfabeto fisso \texttt{0..255} in bMTF:} le funzioni \texttt{secure\_encode} e
+        \texttt{secure\_decode} operano su \texttt{bytes} partendo sempre dall'intero alfabeto
+        dei 256 byte permutato dalla chiave (senza mai aggiungere il marcatore ETX). Non serve
+        quindi salvare l'alfabeto nei metadati e il file compresso non rivela quali byte
+        occorrono nell'input.
+  \item \textbf{Contenitore binario validato (\texttt{src/container\_format.py}):} sostituisce
+        i file intermedi e \texttt{pickle} con un unico file strutturato in \emph{big endian}:
+        header fisso da 54~byte (\texttt{magic} \texttt{SBWT}, versione, flag, campo
+        \texttt{coder}, dimensione originale, numero e dimensione dei blocchi sBWT e bMTF,
+        conteggio simboli Huffman \texttt{symbol\_count} e lunghezze delle sezioni), spazio per
+        \emph{nonce} (16~byte) e \emph{tag} (32~byte, predisposto per la Fase~5), indici
+        primari, tabella Huffman e payload. Rispetto alla prima bozza del formato,
+        \texttt{symbol\_count} è stato portato nell'header (per delimitare esattamente i bit
+        validi del flusso Huffman) e il campo duplicato \texttt{primary\_count} è stato rimosso
+        per evitare incoerenze con \texttt{block\_count}. Una funzione unificata
+        \texttt{validate()}, invocata sia da \texttt{serialize()} sia da \texttt{parse()},
+        verifica la coerenza incrociata dei campi: numero di blocchi pari a
+        $\lceil \text{original\_size} / \text{bwt\_block\_size} \rceil$, ciascun indice primario
+        entro la lunghezza effettiva del proprio blocco (incluso l'ultimo, più corto),
+        $1 \le \text{symbol\_count} \le \text{original\_size}$ e corrispondenza esatta tra
+        lunghezze dichiarate e dimensione reale del file prima di allocare memoria.
+\end{itemize}
+
+In \texttt{src/pipeline.py}, \texttt{compress\_bytes(dati, chiave)} estrae un \emph{nonce}
+casuale di 16~byte per ogni compressione (sostituendo il parametro \texttt{r} salvato in
+\texttt{rfile.txt}), esegue l'intera catena in memoria e restituisce il contenitore; i wrapper
+su file scrivono su un file temporaneo rinominato atomicamente solo a operazione riuscita, e lo
+script di benchmark segnala come errore la presenza di qualunque file residuo nella cartella di
+output.
+
+\subsection{Sfide operative emerse dall'integrazione}
+\label{sec:fase3-sfide}
+
+L'esecuzione della pipeline completa ha evidenziato tre problemi operativi, ciascuno risolto
+con misure prima e dopo:
 
 \begin{enumerate}
   \item \textbf{Deadlock con \texttt{fork} e passaggio a \texttt{spawn}:} su Linux
-        \texttt{multiprocessing} usa per default \texttt{fork}, ma \texttt{numpy} e
-        \texttt{pydivsufsort} avviano thread nativi interni. Copiare un processo multi-thread
-        poteva lasciare i processi figli in deadlock su lock ereditati. Il passaggio esplicito al
-        contesto \texttt{spawn} elimina il problema e rende il comportamento uniforme tra Linux,
-        Windows e macOS.
-  \item \textbf{Granularità dei blocchi e soglia di parallelismo:} con \texttt{divsufsort},
-        trasformare un blocco da 256~KiB richiede $\approx 0{,}1\text{ s}$, meno del costo di
-        avvio dei processi \texttt{spawn} ($\approx 0{,}15\text{ s}$); inoltre blocchi piccoli
-        penalizzano la compressione dei testi. I blocchi sBWT sono stati quindi fissati a
-        \textbf{900~KiB} (come in \texttt{bzip2 -9}), attivando il pool parallelo solo per file
-        oltre \textbf{4~MiB}. Su \texttt{book1} questa scelta ha migliorato sia la compressione
-        (rapporto da 0,352 a 0,328) sia il tempo (da 0,69 a 0,51~s), accettando un lieve
-        compromesso su binari molto eterogenei come \texttt{kennedy.xls}.
-  \item \textbf{Costo di avvio JIT di Numba:} la ricompilazione JIT a ogni esecuzione
-        rallentava di oltre $3\times$ i file piccoli e medi. L'introduzione della cache su disco
-        e di una soglia di attivazione a \textbf{8~MiB} di simboli ha azzerato la penalità sui
-        file standard, riservando Numba ai file di grandi dimensioni dove il guadagno è effettivo.
+        \texttt{multiprocessing} crea i processi figli tramite \texttt{fork}, ma
+        \texttt{numpy} e \texttt{pydivsufsort} avviano thread nativi interni; duplicare un
+        processo multi-thread può lasciare i figli in deadlock su lock ereditati. Il passaggio
+        esplicito al contesto \texttt{spawn} elimina il problema e uniforma il comportamento tra
+        Linux, Windows e macOS.
+  \item \textbf{Granularità dei blocchi e soglia di parallelismo:} la politica ereditata
+        (blocchi da 256~KiB--2~MiB, un processo per core) era calibrata su DC3. Con
+        \texttt{divsufsort} un blocco da 256~KiB richiede $\approx 0{,}1\text{ s}$, meno del
+        costo di avvio dei processi \texttt{spawn} ($\approx 0{,}15\text{ s}$): su
+        \texttt{book1} la sBWT impiegava 0,28~s in serie contro 0,30~s in parallelo, e la BWT
+        inversa 0,12~s contro 0,26~s. Fissando i blocchi sBWT a \textbf{900~KiB} (come in
+        \texttt{bzip2 -9}) e attivando il pool parallelo solo oltre \textbf{4~MiB}, su
+        \texttt{book1} il rapporto è migliorato da 0,352 a 0,328 e il tempo da 0,69~s a 0,51~s,
+        accettando un lieve compromesso su binari molto eterogenei come \texttt{kennedy.xls}
+        (0,202 $\to$ 0,217).
+  \item \textbf{Costo di avvio JIT di Numba:} nella prima misura integrata, l'import di Numba
+        e la ricompilazione JIT a ogni avvio di processo costavano $\approx 0{,}6\text{ s}$ per
+        file, triplicando i tempi sul benchmark (Tabella~\ref{tab:fase3-numba}). Rimuovendo la
+        compilazione all'import, abilitando la cache su disco (\texttt{cache=True}) e attivando
+        Numba solo oltre \textbf{8~MiB} di simboli, la penalità sui file standard si azzera,
+        mentre sui file grandi (18~MB) Numba garantisce un risparmio del 13\% in compressione e
+        del 5\% in decompressione.
 \end{enumerate}
 
-La variante MPI ereditata (\texttt{compression\_mpi.py}, \texttt{decompression\_mpi.py}) è stata
-volutamente mantenuta nel formato testuale legacy perché fuori dal perimetro del progetto.
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Impatto del costo di avvio JIT di Numba sui 17 file di testo (somma delle mediane,
+  Fase~3).}
+  \label{tab:fase3-numba}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{Tempo totale (wall)} & \textbf{Senza Numba} & \textbf{Numba (prima)} & \textbf{Numba (soglia 8~MiB + cache)} \\
+    \midrule
+    Compressione   & 3,95~s & 13,14~s & \textbf{3,64~s} \\
+    Decompressione & 4,11~s & 13,51~s & \textbf{3,87~s} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
+La variante MPI ereditata (\texttt{compression\_mpi.py}, \texttt{decompression\_mpi.py}) è
+stata mantenuta intenzionalmente nel formato testuale legacy perché fuori dal perimetro del
+progetto.
+
+\subsection{Validazione difensiva in decompressione}
+
+Poiché un file compresso proviene dall'esterno e può essere troncato o manipolato, ogni stadio
+di decompressione è stato dotato di controlli strutturali (Tabella~\ref{tab:fase3-validazione})
+che trasformano qualsiasi anomalia in \texttt{ContainerFormatError}, senza eccezioni non
+gestite né allocazioni incontrollate. In particolare, per la tabella di Huffman si verifica la
+\emph{condizione di Kraft} con uguaglianza esatta ($\sum_s 2^{-L_s} = 1$): se la somma supera~1
+i codici canonici si sovrappongono, se è inferiore a~1 esistono sequenze di bit non assegnate.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Controlli di validazione implementati nei singoli stadi di decompressione (Fase~3).}
+  \label{tab:fase3-validazione}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}p{4.9cm}@{}}
+    \toprule
+    \textbf{Stadio} & \textbf{Controllo applicato} & \textbf{Minaccia mitigata} \\
+    \midrule
+    Contenitore & Magic, versione, lunghezze e coerenza incrociata dei campi & File troncati, allungati o header falsificati \\
+    Tabella Huffman & Simboli ammessi, lunghezze in $[1,64]$, uguaglianza di Kraft, nessun duplicato & Codici sovrapposti o albero incompleto \\
+    Flusso Huffman & Bit sufficienti, nessun byte in eccesso, padding finale a zero & Payload troncato o esteso \\
+    Zero-RLE & Limite su \texttt{original\_size} verificato \emph{prima} dell'allocazione & \emph{Decompression bomb} (es.\ 60 \texttt{RUNB} $\approx 2^{61}$ zeri) \\
+    MTF (Numba) & Ranghi controllati in $[0, \text{len}(\text{dict})-1]$ & Letture fuori dai limiti nel kernel compilato \\
+    bMTF & Dimensione blocco $\ge 10\text{ KiB}$ & Rallentamento artificioso della decodifica \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Per valutare l'efficacia della sola validazione strutturale (prima dell'introduzione dell'HMAC
+nella Fase~5), ogni singolo byte di un file compresso di prova (553~byte) è stato invertito
+uno alla volta e sottoposto al decompressore (Tabella~\ref{tab:fase3-tamper}): nessuna
+alterazione ha causato crash o blocchi, e l'\textbf{81\%} (448/553) è stato respinto già dai
+controlli di formato. Le alterazioni sul nonce e una parte di quelle sul payload producono
+invece sequenze sintatticamente valide ma dati errati: un limite intrinseco dell'assenza di
+autenticazione, poi chiuso al 100\% nella Fase~5.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Esito della manomissione di ogni singolo byte di un file compresso v2 (553~byte,
+  Fase~3 senza HMAC).}
+  \label{tab:fase3-tamper}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    \textbf{Sezione del file} & \textbf{Byte} & \textbf{Rifiutati} & \textbf{Output diverso} & \textbf{Output identico} \\
+    \midrule
+    Header          & 54  & 46  & 0  & 8 \\
+    Nonce           & 16  & 0   & 16 & 0 \\
+    Indici primari  & 4   & 3   & 1  & 0 \\
+    Tabella Huffman & 89  & 88  & 1  & 0 \\
+    Payload         & 390 & 311 & 79 & 0 \\
+    \midrule
+    \textbf{Totale} & \textbf{553} & \textbf{448 (81\%)} & \textbf{97} & \textbf{8} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Misure intermedie della Fase 3}
+
+Al termine della Fase~3 la copertura su Canterbury e Calgary passa da 17 a \textbf{25 file su
+25} (includendo gli 8 binari che prima fallivano con \texttt{UnicodeDecodeError}). Sui 17 testi
+comuni (Tabella~\ref{tab:fase3-misure}), la dimensione compressa cala del \textbf{39\%}
+(portando lo scarto da \texttt{bzip2 -9} a $+9\%$, con rapporti come 0,310 su
+\texttt{alice29.txt}, 0,328 su \texttt{book1}, 0,275 su \texttt{lcet10.txt}, 0,111 sul binario
+\texttt{pic} e 0,217 su \texttt{kennedy.xls}). La compressione scende a 3,64~s (dopo la
+correzione Numba), mentre la decompressione risale a 3,87~s (+18\% rispetto ai 3,29~s della
+Fase~1) a causa dell'import di \texttt{numpy}, della validazione ($\approx 6\%$ del tempo
+interno) e di tre stadi inversi ancora in Python puro.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Progressione intermedia sulle 17 tracce testuali di Canterbury e Calgary (Fasi~0--3).}
+  \label{tab:fase3-misure}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    \textbf{Misura (17 file di testo)} & \textbf{Fase 0} & \textbf{Fase 1} & \textbf{Fase 3} & \textbf{\texttt{bzip2 -9}} \\
+    \midrule
+    Byte compressi        & 1.743.298 & $\approx$ Fase~0 & \textbf{1.063.790} ($-39\%$) & 976.577 \\
+    Compressione (wall)   & 15,91~s   & 3,76~s           & \textbf{3,64~s}              & 0,35~s  \\
+    Decompressione (wall) & 3,22~s    & 3,29~s           & 3,87~s                       & 0,29~s  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ===========================================================================
 \section{Fase 4: ottimizzazione della decompressione}
+% ===========================================================================
 
-Alla chiusura della Fase~3 la compressione era già drasticamente più veloce e i file del 39\%
-più piccoli, ma la decompressione era passata da 3,29~s (Fase~1) a 3,87~s sui 17 testi a causa
-dell'import di \texttt{numpy}, della validazione e di tre stadi inversi ancora eseguiti in
-cicli Python puri. La Fase~4 li ha ottimizzati in sequenza:
+L'obiettivo della Fase~4 era riportare la decompressione sui 17 testi sotto il riferimento
+della Fase~1 (3,29~s) ottimizzando in sequenza i tre stadi inversi più onerosi: decodifica
+Huffman (\texttt{I-PC}), BWT inversa (\texttt{I-BWT}) e MTF inversa (\texttt{I-BMTF}).
 
-\begin{enumerate}
-  \item \textbf{Decodifica Huffman a tabella di lookup:} sostituisce la discesa bit per bit
-        sull'albero con una tabella precalcolata su $L$ bit ($L = \min(\text{max\_len}, 8)$ per
-        flussi piccoli, $10$ per flussi più grandi), mantenendo l'albero canonico come fallback
-        solo per i codici più lunghi di $L$ e mascherando l'accumulatore dei bit. Sui 17 testi lo
-        stadio \texttt{I-PC} scende da 0,98~s a 0,69~s.
-  \item \textbf{BWT inversa con \emph{pointer jumping} in NumPy:} il ciclo Python da $n$ passi
-        per seguire la catena LF ($p, \text{LF}(p), \text{LF}^2(p), \dots$) è stato sostituito da
-        salti vettoriali a raddoppio ($\text{LF}^2 = \text{LF}[\text{LF}]$,
-        $\text{LF}^4 = \text{LF}^2[\text{LF}^2]$, \dots), eseguendo $\lceil \log_2 n \rceil
-        \approx 20$ operazioni C dentro NumPy invece di 900.000 iterazioni Python per blocco:
+\subsection{Stadio 1: decodifica Huffman a tabella di lookup}
+
+La discesa bit per bit sull'albero canonico in \texttt{src/pc/symbol\_huffman.py} è stata
+sostituita da una tabella di lookup (\texttt{\_build\_lookup\_table}) che mappa direttamente
+sequenze di $L$ bit nella coppia $(\text{simbolo}, \text{lunghezza})$, replicando i codici
+prefissi più corti di $L$. La dimensione della tabella viene calibrata sul flusso
+($L = \min(\text{max\_len}, 8)$ sotto i 2.048 simboli per evitare overhead sui file piccoli,
+$L = \min(\text{max\_len}, 10)$ sui flussi maggiori); solo per codici più lunghi di $L$ la
+tabella rimanda alla via lenta sull'albero canonico.
+
+La lettura avviene a blocchi di byte con accumulatore intero mascherato a ogni simbolo
+consumato (\texttt{bit\_accum \&= (1 << bits\_in\_accum) - 1}), eliminando il rischio di
+crescita quadratica già incontrato nel \texttt{BitWriter}. Tutti i vincoli difensivi restano
+attivi: validazione a monte delle lunghezze, gestione del singolo simbolo, controllo che il
+codice letto a fine flusso non superi i bit residui effettivi e verifica che i bit di padding
+siano nulli. Sui 17 testi, lo stadio \texttt{I-PC} scende da 0,98~s a \textbf{0,69~s} e la
+decompressione \emph{wall} complessiva passa da 3,87~s a \textbf{3,30~s}.
+
+\subsection{Stadio 2: BWT inversa vettoriale e \emph{pointer jumping}}
+
+L'ottimizzazione di \texttt{ibwt\_bytes} (\texttt{src/sbwt/sbwt.py}) è avvenuta in due passi.
+
+\paragraph{Passo A -- Mappa LF vettoriale in NumPy.}
+La costruzione originale della mappa \emph{Last-to-First} (LF) usava due dizionari Python e
+due cicli su tutti i byte del blocco. È stata sostituita da quattro operazioni C in NumPy:
+(i)~tabella di lookup da 256 byte (\texttt{uint8}) che mappa ogni simbolo al suo rango segreto;
+(ii)~rinomina \emph{zero-copy} tramite \texttt{table[np.frombuffer(last\_column, dtype=np.uint8)]};
+(iii)~\texttt{P = np.argsort(mapped, kind="stable")} (che su \texttt{uint8} esegue un
+\emph{counting/radix sort} lineare); (iv)~inversione della permutazione con la singola
+assegnazione vettoriale \texttt{lf[P] = np.arange(n)}.
+
+Nel ciclo finale di attraversamento della catena, indicizzare l'array NumPy in Python
+(\texttt{row = lf[row]}) allocava un oggetto scalare \texttt{numpy.int64} a ogni iterazione;
+convertire la mappa una sola volta con \texttt{lf.tolist()} riduceva il tempo su un blocco da
+900~KiB da 211~ms a 165~ms, ma istanziava 900.000 interi Python alzando il picco di memoria da
+36,5~MB a 51,9~MB.
+
+\paragraph{Passo B -- Attraversamento tramite \emph{pointer jumping}.}
+Per eliminare sia i 900.000 passi dell'interprete sia la lista di interi, il ciclo sequenziale
+che segue la catena $p, \text{LF}(p), \text{LF}^2(p), \dots$ è stato sostituito dal
+\emph{pointer jumping} vettoriale. A ogni giro si raddoppia l'ampiezza dei salti
+($\text{LF}^{2m} = \text{LF}^m[\text{LF}^m]$) e si calcolano in blocco le $m$ righe successive
+a partire dalle $m$ già note (Figura~\ref{fig:pointer-jumping}):
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    cell/.style={draw=black!65, minimum width=0.95cm, minimum height=0.56cm,
+                 font=\scriptsize, align=center},
+    known/.style={cell, fill=blue!12},
+    fresh/.style={cell, fill=green!16},
+    empty/.style={cell, fill=gray!8, text=gray!60},
+    steplbl/.style={font=\footnotesize\bfseries, anchor=east},
+    jump/.style={-{Stealth[length=1.7mm]}, thick, draw=blue!65!black, bend left=18},
+    jumpwide/.style={-{Stealth[length=1.7mm]}, thick, draw=blue!65!black, bend left=14}
+  ]
+    % Intestazione
+    \node[steplbl] at (-0.25, 3.3) {Inizio ($k=1$)};
+    \node[known] (r00) at (0.5, 3.3) {$p$};
+    \foreach \i in {1,...,7} {
+      \node[empty] (r0\i) at ({0.5 + \i*0.95}, 3.3) {$\cdot$};
+    }
+
+    % Giro 1
+    \node[steplbl] at (-0.25, 2.2) {Giro 1 ($\text{LF}^1$)};
+    \node[known] (r10) at (0.5, 2.2) {$p$};
+    \node[fresh] (r11) at (1.45, 2.2) {$\text{LF}(p)$};
+    \foreach \i in {2,...,7} {
+      \node[empty] (r1\i) at ({0.5 + \i*0.95}, 2.2) {$\cdot$};
+    }
+    \draw[jump] (r10.north) to (r11.north);
+
+    % Giro 2
+    \node[steplbl] at (-0.25, 1.1) {Giro 2 ($\text{LF}^2$)};
+    \node[known] (r20) at (0.5, 1.1) {$p$};
+    \node[known] (r21) at (1.45, 1.1) {$\text{LF}^1$};
+    \node[fresh] (r22) at (2.40, 1.1) {$\text{LF}^2$};
+    \node[fresh] (r23) at (3.35, 1.1) {$\text{LF}^3$};
+    \foreach \i in {4,...,7} {
+      \node[empty] (r2\i) at ({0.5 + \i*0.95}, 1.1) {$\cdot$};
+    }
+    \draw[jump] (r20.north) to (r22.north);
+    \draw[jump] (r21.north) to (r23.north);
+
+    % Giro 3
+    \node[steplbl] at (-0.25, 0.0) {Giro 3 ($\text{LF}^4$)};
+    \node[known] (r30) at (0.5, 0.0) {$p$};
+    \node[known] (r31) at (1.45, 0.0) {$\text{LF}^1$};
+    \node[known] (r32) at (2.40, 0.0) {$\text{LF}^2$};
+    \node[known] (r33) at (3.35, 0.0) {$\text{LF}^3$};
+    \node[fresh] (r34) at (4.30, 0.0) {$\text{LF}^4$};
+    \node[fresh] (r35) at (5.25, 0.0) {$\text{LF}^5$};
+    \node[fresh] (r36) at (6.20, 0.0) {$\text{LF}^6$};
+    \node[fresh] (r37) at (7.15, 0.0) {$\text{LF}^7$};
+    \draw[jumpwide] (r30.north) to (r34.north);
+    \draw[jumpwide] (r33.north) to (r37.north);
+  \end{tikzpicture}
+  \caption{Ricostruzione della catena LF su $n=8$ righe tramite \emph{pointer jumping}: in blu
+  le righe già note, in verde quelle calcolate in parallelo a ogni raddoppio ($\lceil \log_2 n
+  \rceil = 3$ operazioni vettoriali invece di $n$ passi sequenziali).}
+  \label{fig:pointer-jumping}
+\end{figure}
+
 \begin{lstlisting}
 rows = np.empty(n, dtype=index_type)   # int32 se n < 2^31
 rows[0] = primary_index
@@ -171,18 +609,106 @@ while known < n:
         jump = jump[jump]              # LF^m -> LF^(2m)
 return symbols[rows[::-1]].tobytes()
 \end{lstlisting}
-        Lo stadio \texttt{I-BWT} diventa \textbf{4$\times$ più veloce} sul benchmark (0,98~s
-        $\to$ 0,23~s sui 25 file) e, sostituendo \texttt{lf.tolist()} con indici \texttt{int32},
-        riduce il picco di memoria per blocco da 900~KiB da 52~MB (versione intermedia
-        vettorializzata) a \textbf{14~MB}.
-  \item \textbf{MTF inversa su \texttt{bytearray}:} poiché i file standard restano sotto la
-        soglia Numba di 8~MiB, la funzione \texttt{fast\_mtf\_decode\_bytes} gestisce il
-        dizionario come \texttt{bytearray} (shift ridotti a \texttt{memmove} su al più 256 byte,
-        nessuno spostamento per rango~0) e verifica l'intervallo dei byte una sola volta sul
-        dizionario invece di scansionare l'intero output. Lo stadio \texttt{I-BMTF} si riduce del
-        \textbf{38\%} (0,96~s $\to$ 0,60~s sui 25 file).
-\end{enumerate}
 
-Al termine della Fase~4, la decompressione \emph{wall} sui 17 testi è scesa da 3,87~s a
-\textbf{3,09~s} (lavoro interno da 2,61~s a 1,54~s, $-41\%$), rientrando sotto il riferimento
-della Fase~1 (3,29~s).
+Bastano $\lceil \log_2 n \rceil \approx 20$ operazioni C dentro NumPy per un blocco da 900~KiB.
+Usando indici \texttt{int32} (quando $n < 2^{31}$) e liberando subito gli array temporanei
+\texttt{mapped} e \texttt{P}, la tecnica vince sia in tempo sia in memoria a tutte le
+dimensioni (Tabella~\ref{tab:fase4-pj}), mantenendo identico l'output anche su blocchi
+periodici o corrotti (poiché \texttt{lf} è per costruzione una permutazione di $[0, n-1]$ e il
+numero di giri dipende solo da $n$). Sul benchmark dei 25 file, lo stadio \texttt{I-BWT} crolla
+da 0,98~s a \textbf{0,23~s} ($-77\%$, oltre $4\times$ più veloce), diventando lo stadio più
+leggero della decompressione.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Confronto tra le tre implementazioni della BWT inversa su singoli blocchi (prefissi
+  di \texttt{bible.txt}, picco di memoria misurato con \texttt{tracemalloc}).}
+  \label{tab:fase4-pj}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{Metrica / blocco} & \textbf{Originale} & \textbf{LF NumPy + \texttt{.tolist()}} & \textbf{\emph{Pointer jumping}} \\
+    \midrule
+    Tempo, blocco 4~KB          & 0,45~ms & 0,21~ms & \textbf{0,13~ms} \\
+    Tempo, blocco 64~KB         & 5,7~ms  & 3,0~ms  & \textbf{1,8~ms}  \\
+    Tempo, blocco 900~KiB       & 211~ms  & 165~ms  & \textbf{32~ms}   \\
+    Picco memoria, 64~KB        & 2,4~MB  & 3,7~MB  & \textbf{1,1~MB}  \\
+    Picco memoria, 900~KiB      & 36,5~MB & 51,9~MB & \textbf{14,1~MB} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Stadio 3: MTF inversa su \texttt{bytearray}}
+
+Dopo l'ottimizzazione della BWT inversa, il nuovo collo di bottiglia era \texttt{I-BMTF}
+(0,96~s sui 25 file), poiché i file standard restano sotto la soglia Numba di 8~MiB. La
+profilazione su \texttt{book1} (769~KB, 107~ms totali in \texttt{I-BMTF}) ha mostrato la
+ripartizione del costo: 46~ms nel ciclo Python (\texttt{pop}/\texttt{insert} su lista di 256
+oggetti), 17~ms nel controllo \texttt{any(0 <= s <= 255)} eseguito sull'intero output, 17~ms
+nell'hash MD5 della catena di blocchi (rimosso poi in Fase~5), 15~ms in validazione e
+conversioni lista--array e 9~ms nella generazione dell'alfabeto di blocco.
+
+La nuova funzione \texttt{fast\_mtf\_decode\_bytes} (\texttt{src/bmtf/fast\_mtf.py}) gestisce
+sia il dizionario sia l'output come \texttt{bytearray}: spostare un simbolo in testa si riduce
+a un \texttt{memmove} nativo su al più 256~byte, con costo nullo per il rango~0 (circa metà dei
+simboli post-BWT). Inoltre, il controllo che tutti i simboli stiano in $[0, 255]$ viene
+eseguito una sola volta sul dizionario invece di scansionare l'intero output, mentre la
+validazione dei ranghi (\texttt{0 <= rango < len(dizionario)}) rimane tassativamente prima del
+ciclo (sia per il kernel Numba, che non controlla i limiti, sia per impedire indicizzazioni
+negative su \texttt{bytearray}). Sul benchmark lo stadio \texttt{I-BMTF} cala del \textbf{38\%}
+(da 0,96~s a 0,60~s sui 25 file; da 0,55~s a 0,36~s sui 17 testi; $-50\%$ su
+\texttt{kennedy.xls} da 141~ms a 70~ms).
+
+\subsection{Bilancio della Fase 4 e riepilogo intermedio (Fasi 0--4)}
+
+La Tabella~\ref{tab:fase4-progressione} riassume il progresso della decompressione stadio per
+stadio sui 17 testi: il lavoro interno scende da 2,61~s a \textbf{1,54~s} ($-41\%$) e il tempo
+\emph{wall} scende da 3,87~s a \textbf{3,09~s} ($-20\%$), rientrando sotto il riferimento della
+Fase~1 (3,29~s). Il divario tra calo interno e calo \emph{wall} riflette il fatto che circa
+metà dei 3,09~s è ormai dovuta all'avvio dei 17 processi separati ($\approx 0{,}09\text{ s}$
+per file).
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Progressione della decompressione nella Fase~4 sui 17 file di testo (somma delle
+  mediane).}
+  \label{tab:fase4-progressione}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    \textbf{Stadio} & \textbf{Decompressione (wall)} & \textbf{Lavoro interno} \\
+    \midrule
+    Fase 1 (riferimento)            & 3,29~s          & ---             \\
+    Inizio Fase 4 (fine Fase 3)     & 3,87~s          & 2,61~s          \\
+    Stadio 1 -- Huffman lookup      & 3,30~s          & 2,14~s          \\
+    Stadio 2 -- BWT inversa (PJ)    & 3,19~s          & 1,69~s          \\
+    \textbf{Stadio 3 -- MTF inversa} & \textbf{3,09~s} & \textbf{1,54~s} ($-41\%$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Chiudendo le quattro fasi di ottimizzazione (Tabella~\ref{tab:riepilogo-fasi-0-4}), la pipeline
+risulta $4{,}1\times$ più veloce in compressione, del 39\% più compatta ($+8{,}8\%$ rispetto a
+\texttt{bzip2 -9}), più veloce anche in decompressione ($-37\%$ nel lavoro interno) e capace di
+comprimere tutti i 25 file di Canterbury e Calgary, binari compresi. Su questa base solida
+interviene il rafforzamento crittografico della Fase~5 (Capitolo~\ref{cap:hardening}).
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Riepilogo intermedio tra Fase~0 e fine Fase~4 sui 17 file di testo di Canterbury e
+  Calgary (prima dell'introduzione della KDF e dell'HMAC nella Fase~5).}
+  \label{tab:riepilogo-fasi-0-4}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    \textbf{Misura (17 file di testo)} & \textbf{Fase 0} & \textbf{Fine Fase 4} & \textbf{Variazione} \\
+    \midrule
+    Compressione, \emph{wall} (s)     & 15,91     & \textbf{3,89}      & \textbf{$4{,}1\times$} ($-76\%$) \\
+    Compressione, interno (s)         & 14,21     & 2,43               & $5{,}8\times$ \\
+    Decompressione, \emph{wall} (s)   & 3,22      & \textbf{3,09}      & $-4\%$ \\
+    Decompressione, interno (s)       & 2,44      & \textbf{1,54}      & $-37\%$ \\
+    Dimensione compressa (B)          & 1.743.298 & \textbf{1.062.942} & \textbf{$-39\%$} \\
+    Rapporto di compressione          & 1,99      & \textbf{3,26}      & $+8{,}8\%$ vs \texttt{bzip2 -9} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
